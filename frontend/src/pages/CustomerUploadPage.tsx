@@ -76,10 +76,10 @@ function StepIndicator({ step }: { step: Step }) {
               : "bg-slate-800 text-slate-500"
           }`}>
             {step > s.n ? <Check className="w-4 h-4" /> : s.icon}
-            <span>{s.label}</span>
+            <span className="hidden min-[420px]:inline">{s.label}</span>
           </div>
           {i < steps.length - 1 && (
-            <div className={`w-8 h-px mx-1 ${step > s.n ? "bg-emerald-500/40" : "bg-slate-700"}`} />
+            <div className={`w-4 min-[420px]:w-8 h-px mx-0.5 min-[420px]:mx-1 ${step > s.n ? "bg-emerald-500/40" : "bg-slate-700"}`} />
           )}
         </div>
       ))}
@@ -430,7 +430,7 @@ export default function CustomerUploadPage() {
       <div className="relative z-10 max-w-7xl mx-auto px-4 py-6">
 
         {/* ── Header ── */}
-        <header className="flex items-center justify-between mb-6">
+        <header className="flex flex-col sm:flex-row items-center justify-between gap-4 mb-6">
           <div className="flex items-center gap-3">
             <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-blue-500/30">
               <Zap className="w-5 h-5 text-white" />

@@ -129,15 +129,20 @@ def handle_print_job():
     data = request.get_json()
     job_id = data.get("job_id")
     file_path = data.get("file_path")
+    color_mode = data.get("color_mode", "BW")
+    sided_mode = data.get("sided_mode", "SINGLE")
 
-    print(f"[*] Received print job: {job_id} | File: {file_path}")
+    print(f"[*] Received print job: {job_id} | File: {file_path} | Color: {color_mode} | Sided: {sided_mode}")
 
     # Start the print job in a separate thread so we don't block the backend
-    threading.Thread(target=process_print_job, args=(job_id, file_path)).start()
+    threading.Thread(
+        target=process_print_job,
+        args=(job_id, file_path, color_mode, sided_mode)
+    ).start()
     return jsonify({"status": "received"}), 200
 
 
-def send_pdf_to_printer(pdf_path):
+def send_pdf_to_printer(pdf_path, color_mode, sided_mode):
     """
     Sends a PDF to the physical printer.
     Prioritizes 100% silent methods (PDFtoPrinter or Direct GDI) first to prevent window popups.
@@ -156,7 +161,7 @@ def send_pdf_to_printer(pdf_path):
     # Since we just installed pymupdf, pywin32, and Pillow, this will execute successfully!
     try:
         print(f"[Spooler] Using GDI engine: {abs_path} -> '{PRINTER_NAME}'")
-        return _print_pdf_via_gdi(abs_path)
+        return _print_pdf_via_gdi(abs_path, color_mode, sided_mode)
     except Exception as gdi_err:
         print(f"[Spooler] GDI printing failed: {gdi_err}. Trying other fallback methods...")
 
@@ -165,7 +170,15 @@ def send_pdf_to_printer(pdf_path):
                     r"C:\Program Files (x86)\SumatraPDF\SumatraPDF.exe"]:
         if os.path.exists(sumatra):
             print(f"[Spooler] Using SumatraPDF...")
-            subprocess.run([sumatra, "-print-to", PRINTER_NAME, "-silent", abs_path], timeout=60)
+            settings_parts = []
+            settings_parts.append("color" if color_mode == "COLOR" else "mono")
+            settings_parts.append("duplex" if sided_mode == "DUPLEX" else "simplex")
+            settings_str = ",".join(settings_parts)
+            
+            subprocess.run([
+                sumatra, "-print-to", PRINTER_NAME,
+                "-print-settings", settings_str, "-silent", abs_path
+            ], timeout=60)
             time.sleep(3)
             return "SumatraPDF"
 
@@ -199,7 +212,7 @@ def send_pdf_to_printer(pdf_path):
     raise RuntimeError("No print methods succeeded.")
 
 
-def _print_pdf_via_gdi(pdf_path: str) -> str:
+def _print_pdf_via_gdi(pdf_path: str, color_mode: str, sided_mode: str) -> str:
     """
     Core silent printing engine.
     Uses PyMuPDF to render PDF pages → Pillow Image → Windows GDI Dib → printer DC.
@@ -210,12 +223,48 @@ def _print_pdf_via_gdi(pdf_path: str) -> str:
     import win32print                   # pywin32 — Windows printing API
     import win32ui                      # pywin32 — Windows DC (Device Context)
     import win32con                     # pywin32 — Windows constants
+    import win32gui                     # pywin32 — Windows GUI API
 
     doc = fitz.open(pdf_path)
 
-    # Open a printer Device Context (DC) — this is the drawing surface for the printer
-    dc = win32ui.CreateDC()
-    dc.CreatePrinterDC(PRINTER_NAME)
+    # Open printer to fetch default DEVMODE structure
+    hprinter = win32print.OpenPrinter(PRINTER_NAME)
+    try:
+        info = win32print.GetPrinter(hprinter, 2)
+        devmode = info["pDevMode"]
+
+        # Apply duplex settings (both sides)
+        # Duplex values: 1 = simplex, 2 = vertical (long edge), 3 = horizontal (short edge)
+        if sided_mode == "DUPLEX":
+            devmode.Duplex = 2
+            devmode.Fields |= win32con.DM_DUPLEX
+            print("[GDI] Printer settings: Duplex Enabled (Long Edge)")
+        else:
+            devmode.Duplex = 1
+            devmode.Fields |= win32con.DM_DUPLEX
+            print("[GDI] Printer settings: Simplex (Single Sided)")
+
+        # Apply color settings
+        # Color values: 1 = monochrome, 2 = color
+        if color_mode == "COLOR":
+            devmode.Color = 2
+            devmode.Fields |= win32con.DM_COLOR
+            print("[GDI] Printer settings: Color Enabled")
+        else:
+            devmode.Color = 1
+            devmode.Fields |= win32con.DM_COLOR
+            print("[GDI] Printer settings: Monochrome (Black & White)")
+
+        # Crucial step: Merge and validate the public DEVMODE settings (duplex, color)
+        # with the driver's private devmode structure using DocumentProperties.
+        # DM_IN_BUFFER (8) | DM_OUT_BUFFER (2) = 10
+        win32print.DocumentProperties(0, hprinter, PRINTER_NAME, devmode, devmode, 10)
+
+        # Create a printer Device Context (DC) with customized settings using win32gui
+        hdc = win32gui.CreateDC("WINSPOOL", PRINTER_NAME, devmode)
+        dc = win32ui.CreateDCFromHandle(hdc)
+    finally:
+        win32print.ClosePrinter(hprinter)
 
     # Get physical printable area of the paper in pixels (at printer DPI)
     printer_w = dc.GetDeviceCaps(win32con.HORZRES)   # printable width  in printer pixels
@@ -270,7 +319,7 @@ def _print_pdf_via_gdi(pdf_path: str) -> str:
 
 
 
-def process_print_job(job_id, file_path):
+def process_print_job(job_id, file_path, color_mode, sided_mode):
     """Downloads the file if needed, sends to physical printer, reports status."""
     report_url = f"{BACKEND_URL}/api/v1/agent/jobs/{job_id}/report-status"
 
@@ -297,8 +346,8 @@ def process_print_job(job_id, file_path):
         if not os.path.exists(target_file):
             raise Exception(f"File not found: {target_file}")
 
-        print(f"[Spooler] Sending to printer: {PRINTER_NAME}")
-        method = send_pdf_to_printer(target_file)
+        print(f"[Spooler] Sending to printer: {PRINTER_NAME} (Color: {color_mode}, Sided: {sided_mode})")
+        method = send_pdf_to_printer(target_file, color_mode, sided_mode)
         print(f"[Spooler] SUCCESS - Print job sent via {method}!")
 
         # Wait for spooler to pick up

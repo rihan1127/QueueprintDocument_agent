@@ -36,7 +36,7 @@ def assign_printer_and_queue(job: PrintJob, db: Session):
         job.queue_position = 1
 
 
-def dispatch_to_agent(job_id: str, document_id: str):
+def dispatch_to_agent(job_id: str, color_mode: str, sided_mode: str):
     """
     Fire-and-forget: POST the job to the local print agent on port 9100.
     The agent will download the PDF via the backend file endpoint and
@@ -48,7 +48,12 @@ def dispatch_to_agent(job_id: str, document_id: str):
         try:
             resp = http_requests.post(
                 f"{AGENT_URL}/print",
-                json={"job_id": job_id, "file_path": file_url},
+                json={
+                    "job_id": job_id,
+                    "file_path": file_url,
+                    "color_mode": color_mode,
+                    "sided_mode": sided_mode
+                },
                 timeout=10,
             )
             print(f"[dispatch] Agent responded {resp.status_code} for job {job_id}")
@@ -65,7 +70,7 @@ def create_batch_order(payload: Dict[str, Any], db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="No job ids provided")
 
     total_price = 0.0
-    jobs_to_dispatch: list[tuple[str, str]] = []
+    jobs_to_dispatch: list[tuple[str, str, str]] = []
 
     for j_id in job_ids:
         job = db.query(PrintJob).filter(PrintJob.id == j_id).first()
@@ -75,13 +80,13 @@ def create_batch_order(payload: Dict[str, Any], db: Session = Depends(get_db)):
         
         # Mark payment as success and queue/assign printer
         assign_printer_and_queue(job, db)
-        jobs_to_dispatch.append((job.id, job.document_id))
+        jobs_to_dispatch.append((job.id, job.color_mode, job.sided_mode))
 
     db.commit()
 
     # Dispatch all jobs to the agent after commit
-    for jid, doc_id in jobs_to_dispatch:
-        dispatch_to_agent(jid, doc_id)
+    for jid, color_mode, sided_mode in jobs_to_dispatch:
+        dispatch_to_agent(jid, color_mode, sided_mode)
 
     return {
         "razorpay_order_id": f"order_batch_{job_ids[0][:8]}",
@@ -113,7 +118,7 @@ def create_order(job_id: str, db: Session = Depends(get_db)):
     db.commit()
 
     # Dispatch to the agent for physical printing
-    dispatch_to_agent(job.id, job.document_id)
+    dispatch_to_agent(job.id, job.color_mode, job.sided_mode)
 
     return {
         "razorpay_order_id": payment.gateway_order_id,
@@ -138,7 +143,7 @@ async def webhook(request: Request, db: Session = Depends(get_db)):
                     assign_printer_and_queue(job, db)
                     db.commit()
                     # Dispatch to the agent for physical printing
-                    dispatch_to_agent(job.id, job.document_id)
+                    dispatch_to_agent(job.id, job.color_mode, job.sided_mode)
                 else:
                     db.commit()
     except Exception:

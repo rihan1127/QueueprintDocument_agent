@@ -102,7 +102,7 @@ export default function PDFViewer({ file, onPageCount }: PDFViewerProps) {
       canvas.height  = viewport.height;
       canvas.width   = viewport.width;
 
-      const task = page.render({ canvasContext: ctx, viewport });
+      const task = page.render({ canvasContext: ctx, canvas, viewport });
       renderTaskRef.current = task;
       await task.promise;
       renderTaskRef.current = null;
@@ -128,7 +128,7 @@ export default function PDFViewer({ file, onPageCount }: PDFViewerProps) {
         const canvas   = document.createElement("canvas");
         canvas.width   = viewport.width;
         canvas.height  = viewport.height;
-        await page.render({ canvasContext: canvas.getContext("2d")!, viewport }).promise;
+        await page.render({ canvasContext: canvas.getContext("2d")!, canvas, viewport }).promise;
         urls.push(canvas.toDataURL());
       } catch (_) {
         urls.push("");
@@ -150,84 +150,88 @@ export default function PDFViewer({ file, onPageCount }: PDFViewerProps) {
     <div className="flex flex-col h-full bg-[#1a1a2e] rounded-2xl overflow-hidden border border-slate-700/50">
 
       {/* ── Toolbar ── */}
-      <div className="flex items-center gap-1 px-3 py-2 bg-[#16213e] border-b border-slate-700/50 shrink-0 flex-wrap">
+      <div className="flex items-center justify-between gap-2 px-3 py-2 bg-[#16213e] border-b border-slate-700/50 shrink-0 flex-wrap">
+        
+        {/* Left section: Thumbnails & Page Nav */}
+        <div className="flex items-center gap-1 flex-wrap">
+          {/* Thumbnail toggle */}
+          <button
+            onClick={() => setShowThumbs(s => !s)}
+            className={`p-1.5 rounded-lg transition-colors ${showThumbs ? "bg-blue-600 text-white" : "text-slate-400 hover:bg-slate-700 hover:text-white"}`}
+            title="Toggle thumbnails"
+          >
+            <LayoutGrid className="w-4 h-4" />
+          </button>
 
-        {/* Thumbnail toggle */}
-        <button
-          onClick={() => setShowThumbs(s => !s)}
-          className={`p-1.5 rounded-lg transition-colors ${showThumbs ? "bg-blue-600 text-white" : "text-slate-400 hover:bg-slate-700 hover:text-white"}`}
-          title="Toggle thumbnails"
-        >
-          <LayoutGrid className="w-4 h-4" />
-        </button>
+          <div className="w-px h-5 bg-slate-700 mx-1" />
 
-        <div className="w-px h-5 bg-slate-700 mx-1" />
+          {/* Page navigation */}
+          <button onClick={prevPage} disabled={currentPage <= 1}
+            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-700 hover:text-white disabled:opacity-30 transition-colors">
+            <ChevronLeft className="w-4 h-4" />
+          </button>
 
-        {/* Page navigation */}
-        <button onClick={prevPage} disabled={currentPage <= 1}
-          className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-700 hover:text-white disabled:opacity-30 transition-colors">
-          <ChevronLeft className="w-4 h-4" />
-        </button>
+          <div className="flex items-center gap-1 text-xs text-slate-300">
+            <input
+              type="number"
+              min={1}
+              max={numPages}
+              value={currentPage}
+              onChange={e => {
+                const v = Number(e.target.value);
+                if (v >= 1 && v <= numPages) setCurrentPage(v);
+              }}
+              className="w-10 bg-slate-800 border border-slate-600 rounded text-center text-xs py-0.5 text-slate-200 focus:outline-none focus:border-blue-500"
+            />
+            <span className="text-slate-500">/ {numPages}</span>
+          </div>
 
-        <div className="flex items-center gap-1 text-xs text-slate-300">
-          <input
-            type="number"
-            min={1}
-            max={numPages}
-            value={currentPage}
-            onChange={e => {
-              const v = Number(e.target.value);
-              if (v >= 1 && v <= numPages) setCurrentPage(v);
-            }}
-            className="w-10 bg-slate-800 border border-slate-600 rounded text-center text-xs py-0.5 text-slate-200 focus:outline-none focus:border-blue-500"
-          />
-          <span className="text-slate-500">/ {numPages}</span>
+          <button onClick={nextPage} disabled={currentPage >= numPages}
+            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-700 hover:text-white disabled:opacity-30 transition-colors">
+            <ChevronRight className="w-4 h-4" />
+          </button>
         </div>
 
-        <button onClick={nextPage} disabled={currentPage >= numPages}
-          className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-700 hover:text-white disabled:opacity-30 transition-colors">
-          <ChevronRight className="w-4 h-4" />
-        </button>
+        {/* Center section: Zoom Controls */}
+        <div className="flex items-center gap-1">
+          <button onClick={zoomOut} disabled={scale <= MIN_SCALE}
+            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-700 hover:text-white disabled:opacity-30 transition-colors">
+            <ZoomOut className="w-4 h-4" />
+          </button>
 
-        <div className="w-px h-5 bg-slate-700 mx-1" />
+          <span className="text-xs text-slate-400 w-10 text-center tabular-nums">
+            {Math.round(scale * 100)}%
+          </span>
 
-        {/* Zoom */}
-        <button onClick={zoomOut} disabled={scale <= MIN_SCALE}
-          className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-700 hover:text-white disabled:opacity-30 transition-colors">
-          <ZoomOut className="w-4 h-4" />
-        </button>
+          <button onClick={zoomIn} disabled={scale >= MAX_SCALE}
+            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-700 hover:text-white disabled:opacity-30 transition-colors">
+            <ZoomIn className="w-4 h-4" />
+          </button>
+        </div>
 
-        <span className="text-xs text-slate-400 w-10 text-center tabular-nums">
-          {Math.round(scale * 100)}%
-        </span>
+        {/* Right section: Fit, Rotate, and Filename */}
+        <div className="flex items-center gap-1 ml-auto">
+          {/* Fit buttons */}
+          <button onClick={fitWidth} title="Fit Width"
+            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-700 hover:text-white transition-colors">
+            <AlignJustify className="w-4 h-4" />
+          </button>
+          <button onClick={fitPage} title="Fit Page"
+            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-700 hover:text-white transition-colors">
+            <Maximize2 className="w-4 h-4" />
+          </button>
 
-        <button onClick={zoomIn} disabled={scale >= MAX_SCALE}
-          className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-700 hover:text-white disabled:opacity-30 transition-colors">
-          <ZoomIn className="w-4 h-4" />
-        </button>
+          <div className="w-px h-5 bg-slate-700 mx-1" />
 
-        <div className="w-px h-5 bg-slate-700 mx-1" />
+          {/* Rotate */}
+          <button onClick={rotate} title="Rotate 90°"
+            className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-700 hover:text-white transition-colors">
+            <RotateCw className="w-4 h-4" />
+          </button>
 
-        {/* Fit buttons */}
-        <button onClick={fitWidth} title="Fit Width"
-          className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-700 hover:text-white transition-colors">
-          <AlignJustify className="w-4 h-4" />
-        </button>
-        <button onClick={fitPage} title="Fit Page"
-          className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-700 hover:text-white transition-colors">
-          <Maximize2 className="w-4 h-4" />
-        </button>
-
-        <div className="w-px h-5 bg-slate-700 mx-1" />
-
-        {/* Rotate */}
-        <button onClick={rotate} title="Rotate 90°"
-          className="p-1.5 rounded-lg text-slate-400 hover:bg-slate-700 hover:text-white transition-colors">
-          <RotateCw className="w-4 h-4" />
-        </button>
-
-        {/* File name */}
-        <span className="ml-auto text-xs text-slate-500 truncate max-w-[140px]">{file.name}</span>
+          {/* File name */}
+          <span className="hidden sm:inline text-xs text-slate-500 truncate max-w-[140px] ml-2">{file.name}</span>
+        </div>
       </div>
 
       {/* ── Body ── */}
