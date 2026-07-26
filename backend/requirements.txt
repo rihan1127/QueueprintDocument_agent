@@ -1,0 +1,56 @@
+# Core
+fastapi==0.104.1
+uvicorn[standard]==0.24.0
+python-multipart==0.0.6
+
+# Database
+sqlalchemy==2.0.23
+alembic==1.12.1
+psycopg2-binary==2.9.9
+asyncpg==0.29.0
+
+# Auth & Security
+python-jose[cryptography]==3.3.0
+passlib[bcrypt]==1.7.4
+bcrypt==4.1.1
+pydantic-settings==2.1.0
+pydantic==2.5.2
+python-dotenv==1.0.0
+
+# Task Queue
+celery==5.3.4
+redis==5.0.1
+
+# Storage
+boto3==1.29.7
+s3fs==2023.12.0
+
+# FFmpeg
+ffmpeg-python==0.2.0
+
+# Logging & Monitoring
+loguru==0.7.2
+structlog==23.2.0
+
+# WebSocket
+python-socketio==5.10.0
+python-engineio==4.8.0
+
+# Rate Limiting
+slowapi==0.1.9
+
+# Testing
+pytest==7.4.3
+pytest-asyncio==0.21.1
+pytest-cov==4.1.0
+httpx==0.25.2
+faker==20.1.0
+factory-boy==3.3.0
+
+# Utilities
+pydantic-extra-types==2.3.0
+aiofiles==23.2.1
+
+# Agent
+flask==3.0.0
+requests==2.31.0
