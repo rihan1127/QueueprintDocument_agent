@@ -1,0 +1,36 @@
+services:
+  # ── Backend (FastAPI) ──────────────────────────────────────
+  - type: web
+    name: printflow-backend
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    envVars:
+      - key: DATABASE_URL
+        value: sqlite:///./printflow.db
+      - key: SECRET_KEY
+        generateValue: true
+      - key: UPLOAD_DIR
+        value: ./uploads
+      - key: FRONTEND_URL
+        value: https://printflow-frontend.onrender.com   # update after frontend deploys
+    healthCheckPath: /
+    plan: free
+
+  # ── Frontend (React/Vite) ──────────────────────────────────
+  - type: web
+    name: printflow-frontend
+    runtime: static
+    buildCommand: npm install && npm run build
+    staticPublishPath: ./frontend/dist
+    buildFilter:
+      paths:
+        - frontend/**
+    envVars:
+      - key: VITE_API_BASE_URL
+        value: https://printflow-backend.onrender.com/api/v1
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    plan: free

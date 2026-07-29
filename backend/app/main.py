@@ -1,3 +1,4 @@
+import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.db.session import engine, Base
@@ -21,6 +22,9 @@ origins = [
     "http://localhost:3000",
     "http://localhost:5174",
     "http://127.0.0.1:5174",
+    # Render deployed URLs
+    "https://printflow-frontend.onrender.com",
+    os.getenv("FRONTEND_URL", ""),
 ]
 
 app.add_middleware(

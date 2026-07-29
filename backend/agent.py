@@ -19,7 +19,7 @@ def print(*args, **kwargs):
 
 
 # ── Configuration ─────────────────────────────────────────────────────────────
-BACKEND_URL = "http://localhost:8000"
+BACKEND_URL = "https://printflow-backend.onrender.com"  # Render backend
 SHOP_ID     = "test-shop"          # shop_code from DB
 AGENT_PORT  = 9100
 
