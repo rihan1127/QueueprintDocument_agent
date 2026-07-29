@@ -12,7 +12,45 @@ from app.core.socket_manager import (
 
 router = APIRouter(prefix="/agent", tags=["agent"])
 
-SECONDS_PER_PAGE = 8  # estimated seconds to print one page
+SECONDS_PER_PAGE = 8
+
+
+@router.post("/printers/register")
+def register_printer(payload: dict, db: Session = Depends(get_db)):
+    """
+    Called by agent when it discovers a new Windows printer.
+    Finds or creates a DB Printer entry for this shop+name.
+    Returns the printer_id so the agent can use it for heartbeats.
+    """
+    from app.api.shops import get_or_create_shop
+    shop_id      = payload.get("shop_id", "test-shop")
+    windows_name = payload.get("windows_name", "").strip()
+    if not windows_name:
+        raise HTTPException(status_code=400, detail="windows_name is required")
+
+    shop = get_or_create_shop(shop_id, db)
+
+    # Find existing printer by name in this shop
+    printer = db.query(Printer).filter(
+        Printer.shop_id == shop.id,
+        Printer.name == windows_name
+    ).first()
+
+    if not printer:
+        printer = Printer(
+            shop_id=shop.id,
+            name=windows_name,
+            status="OFFLINE",
+            last_heartbeat=None
+        )
+        db.add(printer)
+        db.commit()
+        db.refresh(printer)
+        print(f"[register] Created new printer '{windows_name}' → {printer.id}")
+    else:
+        print(f"[register] Found existing printer '{windows_name}' → {printer.id}")
+
+    return {"printer_id": printer.id, "name": printer.name}
 
 
 def _fire(coro):
@@ -27,25 +65,12 @@ def _fire(coro):
         print(f"[socket emit error] {e}")
 
 @router.post("/printers/{printer_id}/heartbeat")
-def printer_heartbeat(printer_id: str, db: Session = Depends(get_db)):
+def printer_heartbeat(printer_id: str, payload: dict = None, db: Session = Depends(get_db)):
     printer = db.query(Printer).filter(Printer.id == printer_id).first()
     if not printer:
-        # For development ease, auto-create the default printer if not found
-        # (It belongs to test-shop)
-        from app.api.shops import get_or_create_shop
-        shop = get_or_create_shop("test-shop", db)
-        printer = Printer(
-            id=printer_id,
-            shop_id=shop.id,
-            name="RICOH MP 2001",
-            status="ONLINE",
-            last_heartbeat=datetime.utcnow()
-        )
-        db.add(printer)
-    else:
-        printer.status = "ONLINE"
-        printer.last_heartbeat = datetime.utcnow()
-    
+        raise HTTPException(status_code=404, detail=f"Printer {printer_id} not found — use /register first")
+    printer.status = "ONLINE"
+    printer.last_heartbeat = datetime.utcnow()
     db.commit()
     return {"status": "success", "printer_status": "ONLINE"}
 

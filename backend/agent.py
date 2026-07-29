@@ -1,5 +1,4 @@
 import os
-import sys
 import subprocess
 import time
 import threading
@@ -9,7 +8,6 @@ from flask import Flask, request, jsonify
 os.environ.setdefault("PYTHONUTF8", "1")
 os.environ.setdefault("PYTHONIOENCODING", "utf-8")
 
-import functools
 _orig_print = print
 def print(*args, **kwargs):
     kwargs.setdefault("flush", True)
@@ -22,107 +20,238 @@ def print(*args, **kwargs):
 
 # ── Configuration ─────────────────────────────────────────────────────────────
 BACKEND_URL = "http://localhost:8000"
+SHOP_ID     = "test-shop"          # shop_code from DB
+AGENT_PORT  = 9100
 
-# Add every printer this shop PC has.
-# "id"   = Printer.id from the database  (UUID shown in admin panel)
-# "name" = exact Windows printer name    (Devices & Printers → right-click → Properties)
-PRINTERS = [
-    {
-        "id":   "7a0c5ba5-b702-4fae-be5a-c0e7c035009e",
-        "name": "RICOH MP 2001",
-    },
-    {
-        "id":   "b6a21f81-b1db-4731-a130-09566de8fbcd",
-        "name": "Canon G1010 series",
-    },
-    # Add more printers here as needed:
-    # { "id": "...", "name": "HP LaserJet Pro M404n" },
-]
+# Printers to always ignore (virtual/system printers)
+IGNORED_PRINTERS = {
+    "Microsoft Print to PDF",
+    "Microsoft XPS Document Writer",
+    "OneNote (Desktop)",
+    "OneNote for Windows 10",
+    "Fax",
+    "Send To OneNote 2016",
+    "Adobe PDF",
+}
+
+HEARTBEAT_INTERVAL = 30   # seconds between heartbeats
+SCAN_INTERVAL      = 15   # seconds between Windows printer scans
 # ─────────────────────────────────────────────────────────────────────────────
 
 app = Flask(__name__)
 
+# Thread-safe registry: windows_name -> { "id": str, "status": "ONLINE"|"OFFLINE" }
+_registry: dict[str, dict] = {}
+_registry_lock = threading.Lock()
 
-# ── 1. Per-printer WMI check ──────────────────────────────────────────────────
 
-def check_printer_available(printer_name: str) -> bool:
+# ── 1. Windows printer discovery ─────────────────────────────────────────────
+
+def get_windows_printers() -> list[dict]:
     """
-    PowerShell/WMI check for a single printer by its exact Windows name.
-    Returns True only when the printer is installed, not WorkOffline, and
-    not in an error/unavailable state.
+    Query WMI for all installed printers.
+    Returns list of { name, status, work_offline } dicts.
+    Excludes virtual/ignored printers.
     """
-    import tempfile
-    script = f"""
-$name = '{printer_name}'
-$p = Get-WmiObject -Class Win32_Printer | Where-Object {{ $_.Name -eq $name }}
-if ($null -eq $p) {{
-    Write-Output "NOT_FOUND"
-}} elseif ($p.WorkOffline -eq $true) {{
-    Write-Output "OFFLINE"
-}} elseif ($p.PrinterStatus -eq 8 -or $p.PrinterStatus -eq 13) {{
-    Write-Output "OFFLINE"
-}} else {{
-    Write-Output "ONLINE"
-}}
+    script = r"""
+$printers = Get-WmiObject -Class Win32_Printer
+foreach ($p in $printers) {
+    Write-Output "$($p.Name)|$($p.PrinterStatus)|$($p.WorkOffline)"
+}
 """
     try:
+        import tempfile
         with tempfile.NamedTemporaryFile(suffix=".ps1", mode="w", delete=False, encoding="utf-8") as f:
             f.write(script)
-            ps1_path = f.name
+            ps1 = f.name
 
         result = subprocess.run(
             ["powershell", "-NoProfile", "-NonInteractive",
-             "-ExecutionPolicy", "Bypass", "-File", ps1_path],
-            capture_output=True, text=True, timeout=10
+             "-ExecutionPolicy", "Bypass", "-File", ps1],
+            capture_output=True, text=True, timeout=15
         )
-        os.unlink(ps1_path)
+        os.unlink(ps1)
 
-        status = result.stdout.strip().upper()
-        print(f"[PrinterCheck] '{printer_name}': {status}")
+        printers = []
+        for line in result.stdout.strip().splitlines():
+            line = line.strip()
+            if not line or "|" not in line:
+                continue
+            parts = line.split("|")
+            if len(parts) < 3:
+                continue
+            name        = parts[0].strip()
+            ps_status   = parts[1].strip()   # 3=Idle, 4=Printing, 8=Offline, etc.
+            work_offline = parts[2].strip().lower() == "true"
 
-        if status == "NOT_FOUND":
-            print(f"[PrinterCheck] ❌ '{printer_name}' not found in Windows — check Devices & Printers")
-            return False
-        return status == "ONLINE"
+            if name in IGNORED_PRINTERS:
+                continue
+
+            is_online = (not work_offline) and (ps_status not in ("8", "13"))
+            printers.append({"name": name, "online": is_online})
+
+        return printers
 
     except Exception as e:
-        print(f"[PrinterCheck] ❌ WMI query failed for '{printer_name}': {e}")
-        return False
+        print(f"[Scanner] ❌ WMI query failed: {e}")
+        return []
 
 
-# ── 2. Heartbeat thread — one per printer ────────────────────────────────────
+# ── 2. Register printer with backend ─────────────────────────────────────────
 
-def heartbeat_loop(printer: dict):
+def register_printer_with_backend(windows_name: str) -> str | None:
     """
-    Runs in its own daemon thread for each printer.
-    Every 30 s: WMI check → POST heartbeat (ONLINE) or report-offline (OFFLINE).
+    POST to backend to get/create a DB printer entry.
+    Returns printer_id (UUID) or None on failure.
     """
-    pid  = printer["id"]
-    name = printer["name"]
-    hb_url      = f"{BACKEND_URL}/api/v1/agent/printers/{pid}/heartbeat"
-    offline_url = f"{BACKEND_URL}/api/v1/agent/printers/{pid}/report-offline"
+    try:
+        r = requests.post(
+            f"{BACKEND_URL}/api/v1/agent/printers/register",
+            json={"shop_id": SHOP_ID, "windows_name": windows_name},
+            timeout=5
+        )
+        if r.status_code == 200:
+            pid = r.json().get("printer_id")
+            print(f"[Register] ✅ '{windows_name}' → ID: {pid}")
+            return pid
+        else:
+            print(f"[Register] ⚠️  Backend returned {r.status_code} for '{windows_name}'")
+            return None
+    except Exception as e:
+        print(f"[Register] ❌ Failed to register '{windows_name}': {e}")
+        return None
 
-    print(f"[Heartbeat] Started for '{name}' ({pid})")
+
+# ── 3. Per-printer heartbeat loop ─────────────────────────────────────────────
+
+def heartbeat_loop(windows_name: str, printer_id: str):
+    """
+    Dedicated thread per printer.
+    Every HEARTBEAT_INTERVAL seconds: re-check WMI status → send heartbeat or report-offline.
+    """
+    hb_url      = f"{BACKEND_URL}/api/v1/agent/printers/{printer_id}/heartbeat"
+    offline_url = f"{BACKEND_URL}/api/v1/agent/printers/{printer_id}/report-offline"
+
+    print(f"[Heartbeat] 🟢 Started for '{windows_name}' ({printer_id})")
+
     while True:
+        # Re-check this specific printer's current WMI status
+        current_status = _get_single_printer_status(windows_name)
+
+        with _registry_lock:
+            if windows_name not in _registry:
+                # Printer was removed from registry — stop this thread
+                print(f"[Heartbeat] 🔴 '{windows_name}' removed from registry — stopping thread.")
+                return
+            _registry[windows_name]["status"] = current_status
+
         try:
-            if check_printer_available(name):
-                r = requests.post(hb_url, timeout=5)
+            if current_status == "ONLINE":
+                r = requests.post(hb_url, json={"windows_name": windows_name}, timeout=5)
                 if r.status_code == 200:
-                    print(f"[Heartbeat] ✅ '{name}' ONLINE — heartbeat sent.")
+                    print(f"[Heartbeat] ✅ '{windows_name}' ONLINE")
                 else:
-                    print(f"[Heartbeat] ⚠️  '{name}' backend returned {r.status_code}")
+                    print(f"[Heartbeat] ⚠️  '{windows_name}' backend {r.status_code}")
             else:
-                print(f"[Heartbeat] ⚠️  '{name}' NOT available — reporting OFFLINE.")
+                print(f"[Heartbeat] 🔴 '{windows_name}' OFFLINE — reporting.")
+                requests.post(offline_url, timeout=5)
+        except Exception as e:
+            print(f"[Heartbeat] ❌ '{windows_name}' request failed: {e}")
+
+        time.sleep(HEARTBEAT_INTERVAL)
+
+
+def _get_single_printer_status(windows_name: str) -> str:
+    """Fast WMI check for one printer. Returns 'ONLINE' or 'OFFLINE'."""
+    script = f"""
+$p = Get-WmiObject -Class Win32_Printer | Where-Object {{ $_.Name -eq '{windows_name}' }}
+if ($null -eq $p) {{ Write-Output "NOT_FOUND" }}
+elseif ($p.WorkOffline -eq $true) {{ Write-Output "OFFLINE" }}
+elseif ($p.PrinterStatus -eq 8 -or $p.PrinterStatus -eq 13) {{ Write-Output "OFFLINE" }}
+else {{ Write-Output "ONLINE" }}
+"""
+    try:
+        import tempfile
+        with tempfile.NamedTemporaryFile(suffix=".ps1", mode="w", delete=False, encoding="utf-8") as f:
+            f.write(script)
+            ps1 = f.name
+        result = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive",
+             "-ExecutionPolicy", "Bypass", "-File", ps1],
+            capture_output=True, text=True, timeout=10
+        )
+        os.unlink(ps1)
+        s = result.stdout.strip().upper()
+        return "ONLINE" if s == "ONLINE" else "OFFLINE"
+    except Exception:
+        return "OFFLINE"
+
+
+# ── 4. Printer scanner — auto-discovers new/removed printers ─────────────────
+
+def printer_scanner():
+    """
+    Runs every SCAN_INTERVAL seconds.
+    - Finds all real Windows printers
+    - Registers any new ones with backend
+    - Starts heartbeat thread for each new printer
+    - Marks removed printers as OFFLINE
+    """
+    print(f"[Scanner] 🔍 Auto-discovery started (every {SCAN_INTERVAL}s)")
+
+    while True:
+        found = get_windows_printers()
+        found_names = {p["name"] for p in found}
+
+        with _registry_lock:
+            known_names = set(_registry.keys())
+
+        # ── New printers ──────────────────────────────────────────────────────
+        new_names = found_names - known_names
+        for p in found:
+            if p["name"] not in new_names:
+                continue
+            name = p["name"]
+            print(f"[Scanner] 🆕 New printer detected: '{name}'")
+
+            pid = register_printer_with_backend(name)
+            if not pid:
+                print(f"[Scanner] ⚠️  Could not register '{name}' — will retry next scan.")
+                continue
+
+            with _registry_lock:
+                _registry[name] = {
+                    "id":     pid,
+                    "status": "ONLINE" if p["online"] else "OFFLINE"
+                }
+
+            t = threading.Thread(target=heartbeat_loop, args=(name, pid), daemon=True)
+            t.start()
+
+        # ── Removed printers ─────────────────────────────────────────────────
+        removed = known_names - found_names
+        for name in removed:
+            print(f"[Scanner] ⚠️  Printer '{name}' no longer visible in Windows — marking OFFLINE.")
+            with _registry_lock:
+                info = _registry.pop(name, None)
+            if info:
                 try:
-                    requests.post(offline_url, timeout=5)
+                    requests.post(
+                        f"{BACKEND_URL}/api/v1/agent/printers/{info['id']}/report-offline",
+                        timeout=5
+                    )
                 except Exception:
                     pass
-        except Exception as e:
-            print(f"[Heartbeat] '{name}' connection failed: {e}")
-        time.sleep(30)
+
+        # ── Log current state ─────────────────────────────────────────────────
+        with _registry_lock:
+            for name, info in _registry.items():
+                print(f"[Scanner]   '{name}' → {info['status']}")
+
+        time.sleep(SCAN_INTERVAL)
 
 
-# ── 3. Print endpoint ─────────────────────────────────────────────────────────
+# ── 5. Print endpoint ─────────────────────────────────────────────────────────
 
 @app.route("/print", methods=["POST"])
 def handle_print_job():
@@ -133,12 +262,18 @@ def handle_print_job():
     sided_mode     = data.get("sided_mode", "SINGLE")
     copies         = int(data.get("copies", 1))
     page_range     = data.get("page_range", "all")
-    target_printer = data.get("printer_name") or _default_printer_name()
+    target_printer = data.get("printer_name") or _fallback_printer()
 
-    print(f"[*] Job {job_id} | Printer: '{target_printer}' | Color: {color_mode} | Sided: {sided_mode} | Copies: {copies} | Pages: {page_range}")
+    if not target_printer:
+        return jsonify({"error": "No printer available"}), 503
+
+    print(f"[Print] Job {job_id} → '{target_printer}' | {color_mode} | {sided_mode} | x{copies} | pages:{page_range}")
 
     try:
-        requests.post(f"{BACKEND_URL}/api/v1/agent/jobs/{job_id}/report-status?status=PRINTING", timeout=5)
+        requests.post(
+            f"{BACKEND_URL}/api/v1/agent/jobs/{job_id}/report-status?status=PRINTING",
+            timeout=5
+        )
     except Exception:
         pass
 
@@ -150,39 +285,55 @@ def handle_print_job():
     return jsonify({"status": "received"}), 200
 
 
-def _default_printer_name() -> str:
-    """Fallback: first printer in the list."""
-    return PRINTERS[0]["name"] if PRINTERS else ""
+@app.route("/status", methods=["GET"])
+def agent_status():
+    """Returns current printer registry state — useful for debugging."""
+    with _registry_lock:
+        return jsonify({
+            "shop_id":  SHOP_ID,
+            "printers": [
+                {"name": name, "id": info["id"], "status": info["status"]}
+                for name, info in _registry.items()
+            ]
+        })
 
 
-# ── 4. Print engine ───────────────────────────────────────────────────────────
+def _fallback_printer() -> str | None:
+    """Return first ONLINE printer, or any printer if none online."""
+    with _registry_lock:
+        online = [n for n, i in _registry.items() if i["status"] == "ONLINE"]
+        if online:
+            return online[0]
+        if _registry:
+            return next(iter(_registry))
+    return None
+
+
+# ── 6. Print engine ───────────────────────────────────────────────────────────
 
 def send_pdf_to_printer(pdf_path, color_mode, sided_mode, copies=1, page_range="all", target_printer=None):
     if not target_printer:
-        target_printer = _default_printer_name()
+        target_printer = _fallback_printer()
     abs_path = os.path.abspath(pdf_path)
-    print(f"[Spooler] Target printer: '{target_printer}'")
+    print(f"[Spooler] → '{target_printer}'")
 
     # Method 1: PDFtoPrinter.exe
     pdf_to_printer = os.path.join(os.path.dirname(os.path.abspath(__file__)), "PDFtoPrinter.exe")
     if os.path.exists(pdf_to_printer):
-        print("[Spooler] Using PDFtoPrinter.exe...")
         for _ in range(copies):
             subprocess.run([pdf_to_printer, abs_path, target_printer], check=True, timeout=60)
         return "PDFtoPrinter"
 
     # Method 2: GDI direct
     try:
-        print(f"[Spooler] Using GDI engine -> '{target_printer}'")
         return _print_pdf_via_gdi(abs_path, color_mode, sided_mode, copies, page_range, target_printer)
-    except Exception as gdi_err:
-        print(f"[Spooler] GDI failed: {gdi_err}. Trying fallback...")
+    except Exception as e:
+        print(f"[Spooler] GDI failed: {e} — trying SumatraPDF")
 
     # Method 3: SumatraPDF
     for sumatra in [r"C:\Program Files\SumatraPDF\SumatraPDF.exe",
                     r"C:\Program Files (x86)\SumatraPDF\SumatraPDF.exe"]:
         if os.path.exists(sumatra):
-            print(f"[Spooler] Using SumatraPDF -> '{target_printer}'")
             parts = ["color" if color_mode == "COLOR" else "mono",
                      "duplex" if sided_mode == "DUPLEX" else "simplex",
                      f"{copies}x"]
@@ -197,7 +348,6 @@ def send_pdf_to_printer(pdf_path, color_mode, sided_mode, copies=1, page_range="
     for adobe in [r"C:\Program Files (x86)\Adobe\Acrobat Reader DC\Reader\AcroRd32.exe",
                   r"C:\Program Files\Adobe\Acrobat DC\Acrobat\Acrobat.exe"]:
         if os.path.exists(adobe):
-            print(f"[Spooler] Fallback: Adobe Reader -> '{target_printer}'")
             try:
                 si = subprocess.STARTUPINFO()
                 si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
@@ -212,7 +362,7 @@ def send_pdf_to_printer(pdf_path, color_mode, sided_mode, copies=1, page_range="
                 print(f"[Spooler] Adobe warning: {e}")
             return "Adobe Reader"
 
-    raise RuntimeError(f"No print method succeeded for '{target_printer}'")
+    raise RuntimeError(f"No print method available for '{target_printer}'")
 
 
 def _print_pdf_via_gdi(pdf_path, color_mode, sided_mode, copies=1, page_range="all", target_printer=None):
@@ -221,9 +371,8 @@ def _print_pdf_via_gdi(pdf_path, color_mode, sided_mode, copies=1, page_range="a
     import win32print, win32ui, win32con, win32gui
 
     if not target_printer:
-        target_printer = _default_printer_name()
+        target_printer = _fallback_printer()
 
-    print(f"[GDI] Opening printer: '{target_printer}'")
     doc = fitz.open(pdf_path)
     total_pages = len(doc)
 
@@ -257,7 +406,7 @@ def _print_pdf_via_gdi(pdf_path, color_mode, sided_mode, copies=1, page_range="a
     ph = dc.GetDeviceCaps(win32con.VERTRES)
     dx = dc.GetDeviceCaps(win32con.LOGPIXELSX)
     dy = dc.GetDeviceCaps(win32con.LOGPIXELSY)
-    print(f"[GDI] '{target_printer}' DPI:{dx}x{dy} paper:{pw}x{ph}px")
+    print(f"[GDI] '{target_printer}' {dx}x{dy}dpi {pw}x{ph}px")
 
     dc.StartDoc(os.path.basename(pdf_path))
     try:
@@ -272,7 +421,7 @@ def _print_pdf_via_gdi(pdf_path, color_mode, sided_mode, copies=1, page_range="a
                 dc.StartPage()
                 ImageWin.Dib(img).draw(dc.GetHandleOutput(), (ox, oy, ox + fw, oy + fh))
                 dc.EndPage()
-                print(f"[GDI] Copy {copy_num+1}/{copies} Page {pi+1} -> '{target_printer}' OK")
+                print(f"[GDI] Copy {copy_num+1}/{copies} Page {pi+1} ✓")
     except Exception:
         dc.AbortDoc()
         doc.close()
@@ -280,13 +429,13 @@ def _print_pdf_via_gdi(pdf_path, color_mode, sided_mode, copies=1, page_range="a
 
     dc.EndDoc()
     doc.close()
-    print(f"[GDI] DONE {len(pages_to_print)} pages x {copies} copies -> '{target_printer}'")
-    return f"GDI -> {target_printer}"
+    print(f"[GDI] Done — {len(pages_to_print)}p x{copies} → '{target_printer}'")
+    return f"GDI"
 
 
 def process_print_job(job_id, file_path, color_mode, sided_mode, copies=1, page_range="all", target_printer=None):
     if not target_printer:
-        target_printer = _default_printer_name()
+        target_printer = _fallback_printer()
     report_url = f"{BACKEND_URL}/api/v1/agent/jobs/{job_id}/report-status"
 
     try:
@@ -295,23 +444,21 @@ def process_print_job(job_id, file_path, color_mode, sided_mode, copies=1, page_
 
         target_file = file_path
         if file_path.startswith("http://") or file_path.startswith("https://"):
-            print(f"[Spooler] Downloading: {file_path}")
             local_pdf = f"temp_job_{job_id}.pdf"
             dl = requests.get(file_path, stream=True, timeout=30)
             if dl.status_code == 200:
                 with open(local_pdf, "wb") as f:
                     f.write(dl.content)
                 target_file = os.path.abspath(local_pdf)
-                print(f"[Spooler] Saved to: {target_file}")
+                print(f"[Spooler] Downloaded → {target_file}")
             else:
                 raise Exception(f"Download failed HTTP {dl.status_code}")
 
         if not os.path.exists(target_file):
             raise Exception(f"File not found: {target_file}")
 
-        print(f"[Spooler] Printing to '{target_printer}' | Color:{color_mode} Sided:{sided_mode} Copies:{copies} Pages:{page_range}")
         method = send_pdf_to_printer(target_file, color_mode, sided_mode, copies, page_range, target_printer)
-        print(f"[Spooler] SUCCESS via {method} -> '{target_printer}'")
+        print(f"[Spooler] ✅ Job {job_id} printed via {method}")
 
         time.sleep(3.0)
 
@@ -322,20 +469,19 @@ def process_print_job(job_id, file_path, color_mode, sided_mode, copies=1, page_
         print(f"[Spooler] Job {job_id} COMPLETED (HTTP {r.status_code})")
 
     except Exception as e:
-        print(f"[Spooler] FAILED job {job_id}: {e}")
+        print(f"[Spooler] ❌ Job {job_id} FAILED: {e}")
         try:
             requests.post(f"{report_url}?status=FAILED", timeout=5)
         except Exception:
             pass
 
 
-# ── 5. Startup ────────────────────────────────────────────────────────────────
+# ── 7. Startup ────────────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
-    print(f"[*] PrintFlow Agent starting — {len(PRINTERS)} printer(s) configured")
-    print(f"[*] Backend URL: {BACKEND_URL}")
-    for p in PRINTERS:
-        print(f"[*]   Printer: '{p['name']}' | ID: {p['id']}")
-        threading.Thread(target=heartbeat_loop, args=(p,), daemon=True).start()
+    print(f"[*] PrintFlow Agent — Shop: {SHOP_ID} | Backend: {BACKEND_URL} | Port: {AGENT_PORT}")
+    print(f"[*] Auto-discovery ON — scans every {SCAN_INTERVAL}s, heartbeat every {HEARTBEAT_INTERVAL}s")
+    print(f"[*] Status endpoint: http://localhost:{AGENT_PORT}/status")
 
-    app.run(host="0.0.0.0", port=9100)
+    threading.Thread(target=printer_scanner, daemon=True).start()
+    app.run(host="0.0.0.0", port=AGENT_PORT)
