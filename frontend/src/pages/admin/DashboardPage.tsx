@@ -46,8 +46,8 @@ export default function DashboardPage() {
     <div className="space-y-8">
       {/* Header */}
       <div className="animate-fade-in-up">
-        <h1 className="text-2xl font-bold text-slate-100">Dashboard</h1>
-        <p className="text-sm text-slate-400 mt-1">Today's performance at a glance</p>
+        <h1 className="text-2xl font-bold text-gray-900">Dashboard</h1>
+        <p className="text-sm text-gray-500 mt-1">Today's performance at a glance</p>
       </div>
 
       {/* Stat Cards Grid */}
@@ -116,12 +116,12 @@ export default function DashboardPage() {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 stagger-children">
         <div className="glass-card rounded-2xl p-5 animate-fade-in-up" style={{ animationDelay: "450ms" }}>
           <div className="flex items-center gap-3 mb-3">
-            <div className="w-10 h-10 rounded-xl bg-cyan-950/50 border border-cyan-500/20 flex items-center justify-center text-cyan-400">
+            <div className="w-10 h-10 rounded-xl bg-cyan-50 border border-cyan-200 flex items-center justify-center text-cyan-600">
               <Timer className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-xs text-slate-500 uppercase tracking-wider font-medium">Avg Wait Time</p>
-              <p className="text-xl font-bold text-slate-100">
+              <p className="text-xs text-gray-400 uppercase tracking-wider font-medium">Avg Wait Time</p>
+              <p className="text-xl font-bold text-gray-900">
                 {summary.avg_waiting_time_seconds
                   ? `${Math.round(summary.avg_waiting_time_seconds / 60)} min`
                   : "—"}
@@ -129,7 +129,7 @@ export default function DashboardPage() {
             </div>
           </div>
           {summary.avg_waiting_time_seconds && (
-            <div className="h-1.5 bg-slate-900 rounded-full overflow-hidden">
+            <div className="h-1.5 bg-gray-100 rounded-full overflow-hidden">
               <div
                 className="h-full bg-gradient-to-r from-cyan-500 to-blue-500 rounded-full transition-all duration-1000"
                 style={{ width: `${Math.min(100, (summary.avg_waiting_time_seconds / 300) * 100)}%` }}
@@ -140,12 +140,12 @@ export default function DashboardPage() {
 
         <div className="glass-card rounded-2xl p-5 animate-fade-in-up" style={{ animationDelay: "500ms" }}>
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-violet-950/50 border border-violet-500/20 flex items-center justify-center text-violet-400">
+            <div className="w-10 h-10 rounded-xl bg-violet-50 border border-violet-200 flex items-center justify-center text-violet-600">
               <Printer className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-xs text-slate-500 uppercase tracking-wider font-medium">Most Used Printer</p>
-              <p className="text-xl font-bold text-slate-100">
+              <p className="text-xs text-gray-400 uppercase tracking-wider font-medium">Most Used Printer</p>
+              <p className="text-xl font-bold text-gray-900">
                 {summary.most_used_printer ?? "—"}
               </p>
             </div>
@@ -155,14 +155,14 @@ export default function DashboardPage() {
 
       {/* Printer Status Grid */}
       <div className="animate-fade-in-up" style={{ animationDelay: "550ms" }}>
-        <h2 className="text-sm font-bold text-slate-400 uppercase tracking-wider mb-4">
+        <h2 className="text-sm font-bold text-gray-400 uppercase tracking-wider mb-4">
           Printer Status
         </h2>
         {printers.length === 0 ? (
           <div className="glass-card rounded-2xl p-8 text-center">
-            <Printer className="w-8 h-8 text-slate-600 mx-auto mb-2" />
-            <p className="text-sm text-slate-400">No printers configured yet.</p>
-            <p className="text-xs text-slate-500 mt-1">Go to Printers page to add your first printer.</p>
+            <Printer className="w-8 h-8 text-gray-400 mx-auto mb-2" />
+            <p className="text-sm text-gray-500">No printers configured yet.</p>
+            <p className="text-xs text-gray-400 mt-1">Go to Printers page to add your first printer.</p>
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -182,13 +182,13 @@ export default function DashboardPage() {
                     `}
                   />
                   <div>
-                    <p className="text-sm font-semibold text-slate-200">{printer.name}</p>
+                    <p className="text-sm font-semibold text-gray-800">{printer.name}</p>
                     <div className="flex gap-1.5 mt-0.5">
                       {printer.supports_color && (
-                        <span className="text-[9px] text-violet-400 font-semibold">COLOR</span>
+                        <span className="text-[9px] text-violet-600 font-semibold">COLOR</span>
                       )}
                       {printer.supports_duplex && (
-                        <span className="text-[9px] text-cyan-400 font-semibold">DUPLEX</span>
+                        <span className="text-[9px] text-cyan-600 font-semibold">DUPLEX</span>
                       )}
                     </div>
                   </div>

@@ -125,8 +125,8 @@ export default function PrinterManagementPage() {
       {/* Header */}
       <div className="flex items-center justify-between animate-fade-in-up">
         <div>
-          <h1 className="text-2xl font-bold text-slate-100">Printers</h1>
-          <p className="text-sm text-slate-400 mt-1">
+          <h1 className="text-2xl font-bold text-gray-900">Printers</h1>
+          <p className="text-sm text-gray-500 mt-1">
             Manage your shop's printers and their capabilities
           </p>
         </div>
@@ -135,15 +135,14 @@ export default function PrinterManagementPage() {
         </GlowButton>
       </div>
 
-      {/* Connection Guide */}
-      <div className="glass-card rounded-2xl p-5 animate-fade-in-up border-blue-500/10" style={{ animationDelay: "100ms" }}>
-        <h3 className="text-xs font-bold text-blue-400 uppercase tracking-wider mb-2">
+      <div className="glass-card rounded-2xl p-5 animate-fade-in-up border-blue-100" style={{ animationDelay: "100ms" }}>
+        <h3 className="text-xs font-bold text-blue-600 uppercase tracking-wider mb-2">
           🔗 Cloud Connection
         </h3>
-        <p className="text-xs text-slate-400 leading-relaxed">
+        <p className="text-xs text-gray-500 leading-relaxed">
           Each printer connects to PrintFlow via a local agent running on the machine connected to the printer.
           The agent sends heartbeats to keep status updated. Configure your printer here, then install the
-          <span className="text-blue-400 font-semibold"> PrintFlow Agent </span>
+          <span className="text-blue-600 font-semibold"> PrintFlow Agent </span>
           on the print server to bring it online.
         </p>
       </div>
@@ -151,9 +150,9 @@ export default function PrinterManagementPage() {
       {/* Printer Grid */}
       {printers.length === 0 ? (
         <div className="glass-card rounded-2xl p-12 text-center animate-fade-in-up" style={{ animationDelay: "200ms" }}>
-          <Printer className="w-12 h-12 text-slate-600 mx-auto mb-3 animate-float" />
-          <h3 className="text-lg font-bold text-slate-300 mb-1">No Printers Yet</h3>
-          <p className="text-sm text-slate-500 max-w-md mx-auto">
+          <Printer className="w-12 h-12 text-gray-400 mx-auto mb-3 animate-float" />
+          <h3 className="text-lg font-bold text-gray-800 mb-1">No Printers Yet</h3>
+          <p className="text-sm text-gray-500 max-w-md mx-auto">
             Add your first printer to start accepting print jobs from customers.
           </p>
           <GlowButton onClick={openAdd} variant="blue" size="md" className="mt-4 mx-auto">
@@ -186,27 +185,25 @@ export default function PrinterManagementPage() {
         title={editingPrinter ? "Edit Printer" : "Add Printer"}
       >
         <div className="space-y-5">
-          {/* Name */}
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1.5">Printer Name</label>
+            <label className="block text-xs font-medium text-gray-500 mb-1.5">Printer Name</label>
             <input
               type="text"
               value={form.name}
               onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
               placeholder="e.g. HP LaserJet Pro"
-              className="w-full bg-slate-950/60 border border-slate-800 rounded-xl px-4 py-3 text-sm text-slate-200 placeholder-slate-600 focus:outline-none focus:border-blue-500/50 transition-all"
+              className="w-full bg-gray-50 border border-gray-250 rounded-xl px-4 py-3 text-sm text-gray-800 placeholder-gray-400 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/20 transition-all"
             />
           </div>
 
-          {/* Capabilities Toggles */}
           <div className="grid grid-cols-2 gap-3">
             <button
               onClick={() => setForm((f) => ({ ...f, supports_color: !f.supports_color }))}
               className={`
                 p-4 rounded-xl border text-left transition-all cursor-pointer
                 ${form.supports_color
-                  ? "bg-violet-950/30 border-violet-500/30 text-violet-300"
-                  : "bg-slate-950/40 border-slate-800 text-slate-400"
+                  ? "bg-violet-50 border-violet-200 text-violet-700 shadow-sm"
+                  : "bg-gray-50 border-gray-200 text-gray-500 hover:bg-gray-100"
                 }
               `}
             >
@@ -218,8 +215,8 @@ export default function PrinterManagementPage() {
               className={`
                 p-4 rounded-xl border text-left transition-all cursor-pointer
                 ${form.supports_duplex
-                  ? "bg-cyan-950/30 border-cyan-500/30 text-cyan-300"
-                  : "bg-slate-950/40 border-slate-800 text-slate-400"
+                  ? "bg-cyan-50 border-cyan-200 text-cyan-700 shadow-sm"
+                  : "bg-gray-50 border-gray-200 text-gray-500 hover:bg-gray-100"
                 }
               `}
             >
@@ -230,7 +227,7 @@ export default function PrinterManagementPage() {
 
           {/* Paper Sizes */}
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-2">Paper Sizes</label>
+            <label className="block text-xs font-medium text-gray-500 mb-2">Paper Sizes</label>
             <div className="flex flex-wrap gap-2">
               {AVAILABLE_PAPER_SIZES.map((size) => (
                 <button
@@ -239,8 +236,8 @@ export default function PrinterManagementPage() {
                   className={`
                     px-3 py-1.5 rounded-lg text-xs font-semibold border transition-all cursor-pointer
                     ${form.paper_sizes.includes(size)
-                      ? "bg-blue-950/30 border-blue-500/30 text-blue-300"
-                      : "bg-slate-950/40 border-slate-800 text-slate-500 hover:text-slate-300"
+                      ? "bg-blue-50 border-blue-200 text-blue-600 shadow-sm"
+                      : "bg-gray-50 border-gray-200 text-gray-500 hover:text-gray-700 hover:bg-gray-100"
                     }
                   `}
                 >

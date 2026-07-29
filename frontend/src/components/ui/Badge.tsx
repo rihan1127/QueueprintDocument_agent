@@ -9,14 +9,14 @@ interface BadgeProps {
 }
 
 const VARIANT_STYLES = {
-  online: "bg-emerald-950/50 border-emerald-500/30 text-emerald-400",
-  offline: "bg-red-950/50 border-red-500/30 text-red-400",
-  busy: "bg-amber-950/50 border-amber-500/30 text-amber-400",
-  maintenance: "bg-slate-800 border-slate-600/30 text-slate-400",
-  info: "bg-blue-950/50 border-blue-500/30 text-blue-400",
-  success: "bg-emerald-950/50 border-emerald-500/30 text-emerald-400",
-  warning: "bg-amber-950/50 border-amber-500/30 text-amber-400",
-  error: "bg-red-950/50 border-red-500/30 text-red-400",
+  online: "bg-emerald-50 border-emerald-200 text-emerald-700",
+  offline: "bg-red-50 border-red-200 text-red-700",
+  busy: "bg-amber-50 border-amber-200 text-amber-700",
+  maintenance: "bg-slate-100 border-slate-200 text-slate-700",
+  info: "bg-blue-50 border-blue-200 text-blue-700",
+  success: "bg-emerald-50 border-emerald-200 text-emerald-700",
+  warning: "bg-amber-50 border-amber-200 text-amber-700",
+  error: "bg-red-50 border-red-200 text-red-700",
 };
 
 const DOT_COLORS = {

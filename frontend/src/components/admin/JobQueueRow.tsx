@@ -1,3 +1,4 @@
+import React from "react";
 import { motion } from "framer-motion";
 import { FileText, Printer, CheckCircle2, AlertTriangle, Clock, Loader2 } from "lucide-react";
 import Badge from "../ui/Badge";
@@ -21,40 +22,40 @@ function getStatusConfig(status: string) {
         badge: "warning" as const,
         label: "In Queue",
         icon: Clock,
-        rowClass: "border-slate-800/60",
+        rowClass: "border-gray-200 bg-white shadow-sm",
       };
     case "PRINTING":
       return {
         badge: "info" as const,
         label: "Printing",
         icon: Printer,
-        rowClass: "border-blue-500/20 bg-blue-950/10",
+        rowClass: "border-blue-200 bg-blue-50/30",
       };
     case "COMPLETED":
       return {
         badge: "success" as const,
         label: "Completed",
         icon: CheckCircle2,
-        rowClass: "border-emerald-500/20 bg-emerald-950/10",
+        rowClass: "border-emerald-200 bg-emerald-50/30",
       };
     case "FAILED":
       return {
         badge: "error" as const,
         label: "Failed",
         icon: AlertTriangle,
-        rowClass: "border-red-500/20 bg-red-950/10",
+        rowClass: "border-red-200 bg-red-50/30",
       };
     default:
       return {
         badge: "info" as const,
         label: status,
         icon: FileText,
-        rowClass: "border-slate-800/60",
+        rowClass: "border-gray-200 bg-white shadow-sm",
       };
   }
 }
 
-export default function JobQueueRow({
+const JobQueueRow = React.forwardRef<HTMLDivElement, JobQueueRowProps>(({
   jobId,
   status,
   printerName,
@@ -62,12 +63,13 @@ export default function JobQueueRow({
   totalPrice,
   effectivePages,
   estimatedWaitMinutes,
-}: JobQueueRowProps) {
+}, ref) => {
   const config = getStatusConfig(status);
   const StatusIcon = config.icon;
 
   return (
     <motion.div
+      ref={ref}
       layout
       initial={{ opacity: 0, x: -20 }}
       animate={{ opacity: 1, x: 0 }}
@@ -85,12 +87,12 @@ export default function JobQueueRow({
             className={`
               w-10 h-10 rounded-xl border flex items-center justify-center shrink-0
               ${status === "PRINTING"
-                ? "bg-blue-950/50 border-blue-500/20 text-blue-400"
+                ? "bg-blue-100 border-blue-200 text-blue-600"
                 : status === "COMPLETED"
-                ? "bg-emerald-950/50 border-emerald-500/20 text-emerald-400"
+                ? "bg-emerald-100 border-emerald-200 text-emerald-600"
                 : status === "FAILED"
-                ? "bg-red-950/50 border-red-500/20 text-red-400"
-                : "bg-slate-800/50 border-slate-600/20 text-slate-400"
+                ? "bg-red-100 border-red-200 text-red-600"
+                : "bg-gray-100 border-gray-200 text-gray-500"
               }
             `}
           >
@@ -103,17 +105,17 @@ export default function JobQueueRow({
 
           {/* Info */}
           <div className="min-w-0">
-            <p className="text-sm font-semibold text-slate-200 truncate">
+            <p className="text-sm font-semibold text-gray-900 truncate">
               Job #{jobId.slice(0, 8)}
             </p>
             <div className="flex items-center gap-2 mt-0.5">
               {printerName && (
-                <span className="text-[10px] text-slate-500">
+                <span className="text-[10px] text-gray-400">
                   🖨️ {printerName}
                 </span>
               )}
               {effectivePages && (
-                <span className="text-[10px] text-slate-500">
+                <span className="text-[10px] text-gray-400">
                   📄 {effectivePages} pages
                 </span>
               )}
@@ -126,10 +128,10 @@ export default function JobQueueRow({
           {(status === "QUEUED" || status === "ASSIGNED") && (
             <div className="text-right">
               {queuePosition && (
-                <p className="text-[10px] text-slate-500">Position #{queuePosition}</p>
+                <p className="text-[10px] text-gray-400">Position #{queuePosition}</p>
               )}
               {estimatedWaitMinutes !== null && estimatedWaitMinutes !== undefined && (
-                <p className="text-xs font-semibold text-amber-400">
+                <p className="text-xs font-semibold text-amber-500">
                   ~{estimatedWaitMinutes} min
                 </p>
               )}
@@ -137,7 +139,7 @@ export default function JobQueueRow({
           )}
 
           {/* Price */}
-          <span className="text-sm font-bold text-slate-300">₹{totalPrice.toFixed(2)}</span>
+          <span className="text-sm font-bold text-gray-900">₹{totalPrice.toFixed(2)}</span>
 
           {/* Status Badge */}
           <Badge variant={config.badge} dot pulse={status === "PRINTING"}>
@@ -148,10 +150,13 @@ export default function JobQueueRow({
 
       {/* Printing progress bar */}
       {status === "PRINTING" && (
-        <div className="mt-3 h-1.5 bg-slate-900 rounded-full overflow-hidden">
+        <div className="mt-3 h-1.5 bg-gray-150 rounded-full overflow-hidden">
           <div className="h-full w-2/3 bg-gradient-to-r from-blue-500 to-indigo-500 rounded-full progress-stripe" />
         </div>
       )}
     </motion.div>
   );
-}
+});
+
+JobQueueRow.displayName = "JobQueueRow";
+export default JobQueueRow;

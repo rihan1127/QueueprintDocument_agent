@@ -63,9 +63,9 @@ export default function PricingTable({ rules, onSave, loading }: PricingTablePro
       {COMBINATIONS.map((combo) => (
         <div key={`${combo.color_mode}_${combo.sided_mode}`} className="glass-card rounded-2xl overflow-hidden">
           {/* Combo Header */}
-          <div className="px-5 py-3 border-b border-slate-800/50 flex items-center gap-2">
+          <div className="px-5 py-3 border-b border-gray-100 flex items-center gap-2">
             <span className="text-base">{combo.icon}</span>
-            <h3 className="text-sm font-bold text-slate-200">{combo.label}</h3>
+            <h3 className="text-sm font-bold text-gray-800">{combo.label}</h3>
           </div>
 
           {/* Price Grid */}
@@ -83,17 +83,17 @@ export default function PricingTable({ rules, onSave, loading }: PricingTablePro
                   className={`
                     rounded-xl border p-4 transition-all duration-200
                     ${currentPrice !== null
-                      ? "bg-slate-950/40 border-slate-800/60"
-                      : "bg-slate-950/20 border-dashed border-slate-800/40"
+                      ? "bg-gray-50 border-gray-200"
+                      : "bg-white border-dashed border-gray-300"
                     }
                   `}
                 >
-                  <p className="text-[10px] text-slate-500 uppercase tracking-wider font-semibold mb-2">
+                  <p className="text-[10px] text-gray-400 uppercase tracking-wider font-semibold mb-2">
                     {paperSize}
                   </p>
 
                   <div className="flex items-center gap-1">
-                    <IndianRupee className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                    <IndianRupee className="w-3.5 h-3.5 text-gray-400 shrink-0" />
                     <input
                       type="number"
                       step="0.50"
@@ -103,7 +103,7 @@ export default function PricingTable({ rules, onSave, loading }: PricingTablePro
                       onChange={(e) =>
                         setEditValues((prev) => ({ ...prev, [key]: e.target.value }))
                       }
-                      className="w-full bg-transparent text-slate-200 text-sm font-semibold outline-none placeholder-slate-600"
+                      className="w-full bg-transparent text-gray-800 text-sm font-semibold outline-none placeholder-gray-450"
                     />
                   </div>
 
@@ -111,7 +111,7 @@ export default function PricingTable({ rules, onSave, loading }: PricingTablePro
                     <button
                       onClick={() => handleSave(combo.color_mode, combo.sided_mode, paperSize)}
                       disabled={isSaving}
-                      className="mt-2 w-full flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-blue-600/20 border border-blue-500/30 text-blue-400 text-[10px] font-semibold hover:bg-blue-600/30 transition-colors cursor-pointer disabled:opacity-50"
+                      className="mt-2 w-full flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-blue-600 text-[10px] font-semibold hover:bg-blue-100 transition-colors cursor-pointer disabled:opacity-50"
                     >
                       {isSaving ? (
                         <span className="animate-spin w-3 h-3 border-2 border-blue-400 border-t-transparent rounded-full" />

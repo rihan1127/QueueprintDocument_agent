@@ -6,16 +6,12 @@ import { LogOut } from "lucide-react";
 
 export default function AdminLayout() {
   const { shopId } = useParams();
-  const navigate = useNavigate();
-  const location = useLocation();
+  const navigate   = useNavigate();
+  const location   = useLocation();
 
   useEffect(() => {
     const token = localStorage.getItem("access_token");
-    if (!token) {
-      navigate("/login", { replace: true });
-      return;
-    }
-    // If navigating to /admin/:shopId without a sub-path, redirect to dashboard
+    if (!token) { navigate("/login", { replace: true }); return; }
     if (location.pathname === `/admin/${shopId}` || location.pathname === `/admin/${shopId}/`) {
       navigate(`/admin/${shopId}/dashboard`, { replace: true });
     }
@@ -28,37 +24,35 @@ export default function AdminLayout() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-950">
+    <div className="min-h-screen bg-[#f5f5f7]">
       <Sidebar />
 
-      {/* Main Content */}
       <div className="transition-all duration-300 ml-[240px]">
         {/* Top Bar */}
-        <header className="sticky top-0 z-30 glass border-b border-slate-800/50">
+        <header className="sticky top-0 z-30 bg-white/90 backdrop-blur-md border-b border-yellow-100 shadow-sm shadow-yellow-50">
           <div className="flex items-center justify-between px-6 py-3">
             <div>
-              <p className="text-xs text-slate-500">Shop ID</p>
-              <p className="text-sm font-semibold text-slate-300 font-mono">{shopId}</p>
+              <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wider">Shop ID</p>
+              <p className="text-sm font-bold text-gray-800 font-mono">{shopId}</p>
             </div>
             <button
               onClick={handleLogout}
-              className="flex items-center gap-2 px-3 py-1.5 text-xs text-slate-400 hover:text-red-400 hover:bg-red-950/20 rounded-lg transition-colors cursor-pointer"
+              className="flex items-center gap-2 px-3 py-1.5 text-xs font-medium text-gray-500 hover:text-red-500 hover:bg-red-50 rounded-lg transition-colors"
             >
-              <LogOut className="w-4 h-4" />
-              Logout
+              <LogOut className="w-3.5 h-3.5" /> Logout
             </button>
           </div>
         </header>
 
-        {/* Page Content with Animation */}
+        {/* Page Content */}
         <main className="p-6">
           <AnimatePresence mode="wait">
             <motion.div
               key={location.pathname}
-              initial={{ opacity: 0, y: 12 }}
+              initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -8 }}
-              transition={{ duration: 0.25, ease: "easeOut" }}
+              exit={{ opacity: 0, y: -6 }}
+              transition={{ duration: 0.22, ease: "easeOut" }}
             >
               <Outlet />
             </motion.div>

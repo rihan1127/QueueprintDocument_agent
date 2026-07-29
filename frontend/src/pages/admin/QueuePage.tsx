@@ -48,8 +48,8 @@ export default function QueuePage() {
       {/* Header */}
       <div className="flex items-center justify-between animate-fade-in-up">
         <div>
-          <h1 className="text-2xl font-bold text-slate-100">Print Queue</h1>
-          <p className="text-sm text-slate-400 mt-1">
+          <h1 className="text-2xl font-bold text-gray-900">Print Queue</h1>
+          <p className="text-sm text-gray-500 mt-1">
             Live view of all print jobs · Auto-refreshes every 5s
           </p>
         </div>
@@ -67,10 +67,10 @@ export default function QueuePage() {
       <div className="animate-fade-in-up" style={{ animationDelay: "100ms" }}>
         <div className="flex items-center gap-2 mb-3">
           <ListOrdered className="w-4 h-4 text-blue-400" />
-          <h2 className="text-sm font-bold text-slate-300">
+          <h2 className="text-sm font-bold text-gray-800">
             Active Jobs
             {activeJobs.length > 0 && (
-              <span className="ml-2 text-xs font-normal text-slate-500">({activeJobs.length})</span>
+              <span className="ml-2 text-xs font-normal text-gray-400">({activeJobs.length})</span>
             )}
           </h2>
           {activeJobs.length > 0 && (
@@ -84,8 +84,8 @@ export default function QueuePage() {
         {activeJobs.length === 0 ? (
           <div className="glass-card rounded-2xl p-8 text-center">
             <Inbox className="w-10 h-10 text-slate-600 mx-auto mb-2" />
-            <p className="text-sm text-slate-400">No active print jobs</p>
-            <p className="text-xs text-slate-500 mt-1">Jobs will appear here when customers submit print requests</p>
+            <p className="text-sm text-gray-500">No active print jobs</p>
+            <p className="text-xs text-gray-400 mt-1">Jobs will appear here when customers submit print requests</p>
           </div>
         ) : (
           <div className="space-y-2">
@@ -111,7 +111,7 @@ export default function QueuePage() {
       {/* Completed Jobs */}
       {completedJobs.length > 0 && (
         <div className="animate-fade-in-up" style={{ animationDelay: "200ms" }}>
-          <h2 className="text-sm font-bold text-slate-400 uppercase tracking-wider mb-3">
+          <h2 className="text-sm font-bold text-gray-500 uppercase tracking-wider mb-3">
             Completed Today ({completedJobs.length})
           </h2>
           <div className="space-y-2 opacity-70">

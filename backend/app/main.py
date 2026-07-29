@@ -2,6 +2,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.db.session import engine, Base
 from app.api import auth, shops, agent, jobs, payments
+from app.core.socket_manager import socket_app
 
 # Create DB tables
 Base.metadata.create_all(bind=engine)
@@ -29,6 +30,9 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Mount Socket.io at /ws
+app.mount("/ws", socket_app)
 
 # Root endpoints
 @app.get("/")

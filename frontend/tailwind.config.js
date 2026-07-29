@@ -5,8 +5,17 @@ export default {
     extend: {
       colors: {
         brand: {
-          50: "#eef6ff", 500: "#2563eb", 600: "#1d4ed8", 700: "#1e40af",
+          50:  "#fffbeb",
+          100: "#fef3c7",
+          400: "#fbbf24",
+          500: "#f59e0b",
+          600: "#d97706",
+          700: "#b45309",
+          900: "#78350f",
         },
+      },
+      backgroundImage: {
+        "yellow-black": "linear-gradient(135deg, #fbbf24 0%, #f59e0b 40%, #0a0800 100%)",
       },
     },
   },

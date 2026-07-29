@@ -45,19 +45,19 @@ export default function PricingPage() {
     <div className="space-y-6 max-w-4xl">
       {/* Header */}
       <div className="animate-fade-in-up">
-        <h1 className="text-2xl font-bold text-slate-100">Pricing</h1>
-        <p className="text-sm text-slate-400 mt-1">
+        <h1 className="text-2xl font-bold text-gray-900">Pricing</h1>
+        <p className="text-sm text-gray-500 mt-1">
           Set per-page prices for every print mode combination
         </p>
       </div>
 
       {/* Info Banner */}
       <div className="glass-card rounded-2xl p-4 flex items-start gap-3 animate-fade-in-up" style={{ animationDelay: "100ms" }}>
-        <DollarSign className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
+        <DollarSign className="w-5 h-5 text-emerald-500 shrink-0 mt-0.5" />
         <div>
-          <p className="text-xs text-slate-300 font-semibold">How Pricing Works</p>
-          <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">
-            Prices are set <strong className="text-slate-300">per page</strong> for each combination of color mode
+          <p className="text-xs text-gray-850 font-semibold">How Pricing Works</p>
+          <p className="text-xs text-gray-500 mt-0.5 leading-relaxed">
+            Prices are set <strong className="text-gray-700">per page</strong> for each combination of color mode
             (B&W / Color), sided mode (Single / Double), and paper size (A4, A3, Legal, Letter).
             Customers see the total price based on their document's page count × copies.
           </p>
@@ -66,7 +66,7 @@ export default function PricingPage() {
 
       {/* Error */}
       {error && (
-        <div className="bg-red-950/30 border border-red-500/20 rounded-xl p-4 flex items-start gap-2 text-sm text-red-300">
+        <div className="bg-red-50 border border-red-200 rounded-xl p-4 flex items-start gap-2 text-sm text-red-700">
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
           {error}
         </div>

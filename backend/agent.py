@@ -1,18 +1,14 @@
 import os
 import sys
-import ctypes
 import subprocess
 import time
 import threading
 import requests
 from flask import Flask, request, jsonify
 
-# ── Windows console fix ──────────────────────────────────────────────────────
-# Python on Windows defaults to CP1252 encoding which crashes on emoji/arrows.
-# Set PYTHONUTF8=1 / PYTHONIOENCODING=utf-8 before launching, OR reconfigure here.
 os.environ.setdefault("PYTHONUTF8", "1")
 os.environ.setdefault("PYTHONIOENCODING", "utf-8")
-# Force unbuffered line output so Flask thread logs show in real time
+
 import functools
 _orig_print = print
 def print(*args, **kwargs):
@@ -20,34 +16,44 @@ def print(*args, **kwargs):
     try:
         _orig_print(*args, **kwargs)
     except UnicodeEncodeError:
-        # Last resort: encode to ASCII with backslash escapes
-        safe_args = [str(a).encode("ascii", "backslashreplace").decode("ascii") for a in args]
-        _orig_print(*safe_args, **kwargs)
+        safe = [str(a).encode("ascii", "backslashreplace").decode("ascii") for a in args]
+        _orig_print(*safe, **kwargs)
 
 
+# ── Configuration ─────────────────────────────────────────────────────────────
+BACKEND_URL = "http://localhost:8000"
 
-# --- Configuration ---
-BACKEND_URL = "http://localhost:8000"  # Update with your backend cloud URL
-PRINTER_ID = "7a0c5ba5-b702-4fae-be5a-c0e7c035009e"  # Active printer ID from the dashboard
-PRINTER_NAME = "RICOH MP 2001"  # Windows printer name (must match exactly)
+# Add every printer this shop PC has.
+# "id"   = Printer.id from the database  (UUID shown in admin panel)
+# "name" = exact Windows printer name    (Devices & Printers → right-click → Properties)
+PRINTERS = [
+    {
+        "id":   "7a0c5ba5-b702-4fae-be5a-c0e7c035009e",
+        "name": "RICOH MP 2001",
+    },
+    {
+        "id":   "b6a21f81-b1db-4731-a130-09566de8fbcd",
+        "name": "Canon G1010 series",
+    },
+    # Add more printers here as needed:
+    # { "id": "...", "name": "HP LaserJet Pro M404n" },
+]
+# ─────────────────────────────────────────────────────────────────────────────
 
 app = Flask(__name__)
 
 
-# --- 0. Physical Printer Availability Check ---
-def check_printer_available() -> bool:
-    """
-    Uses PowerShell / WMI to check if the physical printer is:
-      - Installed in Windows (found by exact name)
-      - NOT in WorkOffline mode
-      - NOT in an error / unavailable state (PrinterStatus 8=Offline, 13=NotAvailable)
+# ── 1. Per-printer WMI check ──────────────────────────────────────────────────
 
-    Returns True only when the printer is genuinely ready to accept jobs.
-    Writes the PS script to a temp file to avoid all quoting/escaping issues.
+def check_printer_available(printer_name: str) -> bool:
+    """
+    PowerShell/WMI check for a single printer by its exact Windows name.
+    Returns True only when the printer is installed, not WorkOffline, and
+    not in an error/unavailable state.
     """
     import tempfile
     script = f"""
-$name = '{PRINTER_NAME}'
+$name = '{printer_name}'
 $p = Get-WmiObject -Class Win32_Printer | Where-Object {{ $_.Name -eq $name }}
 if ($null -eq $p) {{
     Write-Output "NOT_FOUND"
@@ -69,314 +75,267 @@ if ($null -eq $p) {{
              "-ExecutionPolicy", "Bypass", "-File", ps1_path],
             capture_output=True, text=True, timeout=10
         )
-        os.unlink(ps1_path)  # clean up temp file
+        os.unlink(ps1_path)
 
         status = result.stdout.strip().upper()
-        print(f"[PrinterCheck] WMI status for '{PRINTER_NAME}': {status!r}")
+        print(f"[PrinterCheck] '{printer_name}': {status}")
 
         if status == "NOT_FOUND":
-            print(f"[PrinterCheck] ❌ Printer '{PRINTER_NAME}' not found in Windows — is it installed/connected?")
+            print(f"[PrinterCheck] ❌ '{printer_name}' not found in Windows — check Devices & Printers")
             return False
         return status == "ONLINE"
 
     except Exception as e:
-        print(f"[PrinterCheck] ❌ Could not query printer status: {e}")
-        return False  # Assume offline if check fails
+        print(f"[PrinterCheck] ❌ WMI query failed for '{printer_name}': {e}")
+        return False
 
 
+# ── 2. Heartbeat thread — one per printer ────────────────────────────────────
 
-# --- 1. Heartbeat Thread ---
-def send_heartbeat():
+def heartbeat_loop(printer: dict):
     """
-    Every 30 seconds:
-      1. Check if the physical printer is truly available via WMI.
-      2a. If YES  → POST /heartbeat  (backend marks ONLINE)
-      2b. If NO   → POST /report-offline  (backend marks OFFLINE immediately)
-
-    This means the dashboard reflects real printer state within 30 seconds,
-    not just whether this agent script is running.
+    Runs in its own daemon thread for each printer.
+    Every 30 s: WMI check → POST heartbeat (ONLINE) or report-offline (OFFLINE).
     """
-    heartbeat_url = f"{BACKEND_URL}/api/v1/agent/printers/{PRINTER_ID}/heartbeat"
-    offline_url   = f"{BACKEND_URL}/api/v1/agent/printers/{PRINTER_ID}/report-offline"
+    pid  = printer["id"]
+    name = printer["name"]
+    hb_url      = f"{BACKEND_URL}/api/v1/agent/printers/{pid}/heartbeat"
+    offline_url = f"{BACKEND_URL}/api/v1/agent/printers/{pid}/report-offline"
 
-    print(f"[*] Started heartbeat thread for printer: {PRINTER_ID}")
+    print(f"[Heartbeat] Started for '{name}' ({pid})")
     while True:
         try:
-            if check_printer_available():
-                # Printer is physically connected and ready
-                response = requests.post(heartbeat_url, timeout=5)
-                if response.status_code == 200:
-                    print("[Heartbeat] ✅ Printer is ONLINE — heartbeat sent.")
+            if check_printer_available(name):
+                r = requests.post(hb_url, timeout=5)
+                if r.status_code == 200:
+                    print(f"[Heartbeat] ✅ '{name}' ONLINE — heartbeat sent.")
                 else:
-                    print(f"[Heartbeat] ⚠️  Backend returned {response.status_code}")
+                    print(f"[Heartbeat] ⚠️  '{name}' backend returned {r.status_code}")
             else:
-                # Printer is disconnected, turned off, or in error state
-                print(f"[Heartbeat] ⚠️  Printer '{PRINTER_NAME}' is NOT available — reporting OFFLINE.")
+                print(f"[Heartbeat] ⚠️  '{name}' NOT available — reporting OFFLINE.")
                 try:
                     requests.post(offline_url, timeout=5)
                 except Exception:
-                    pass  # Backend will time out the heartbeat on its own anyway
+                    pass
         except Exception as e:
-            print(f"[Heartbeat] Connection failed: {e}")
-        time.sleep(30)  # Check every 30 seconds
+            print(f"[Heartbeat] '{name}' connection failed: {e}")
+        time.sleep(30)
 
 
+# ── 3. Print endpoint ─────────────────────────────────────────────────────────
 
-# --- 2. Print Dispatch Endpoint ---
 @app.route("/print", methods=["POST"])
 def handle_print_job():
-    """Receives jobs dispatched by the backend."""
-    data = request.get_json()
-    job_id = data.get("job_id")
-    file_path = data.get("file_path")
-    color_mode = data.get("color_mode", "BW")
-    sided_mode = data.get("sided_mode", "SINGLE")
+    data           = request.get_json()
+    job_id         = data.get("job_id")
+    file_path      = data.get("file_path")
+    color_mode     = data.get("color_mode", "BW")
+    sided_mode     = data.get("sided_mode", "SINGLE")
+    copies         = int(data.get("copies", 1))
+    page_range     = data.get("page_range", "all")
+    target_printer = data.get("printer_name") or _default_printer_name()
 
-    print(f"[*] Received print job: {job_id} | File: {file_path} | Color: {color_mode} | Sided: {sided_mode}")
+    print(f"[*] Job {job_id} | Printer: '{target_printer}' | Color: {color_mode} | Sided: {sided_mode} | Copies: {copies} | Pages: {page_range}")
 
-    # Start the print job in a separate thread so we don't block the backend
+    try:
+        requests.post(f"{BACKEND_URL}/api/v1/agent/jobs/{job_id}/report-status?status=PRINTING", timeout=5)
+    except Exception:
+        pass
+
     threading.Thread(
         target=process_print_job,
-        args=(job_id, file_path, color_mode, sided_mode)
+        args=(job_id, file_path, color_mode, sided_mode, copies, page_range, target_printer),
+        daemon=True
     ).start()
     return jsonify({"status": "received"}), 200
 
 
-def send_pdf_to_printer(pdf_path, color_mode, sided_mode):
-    """
-    Sends a PDF to the physical printer.
-    Prioritizes 100% silent methods (PDFtoPrinter or Direct GDI) first to prevent window popups.
-    """
-    abs_path = os.path.abspath(pdf_path)
+def _default_printer_name() -> str:
+    """Fallback: first printer in the list."""
+    return PRINTERS[0]["name"] if PRINTERS else ""
 
-    # --- Method 1: PDFtoPrinter.exe (silent CLI tool) ---
+
+# ── 4. Print engine ───────────────────────────────────────────────────────────
+
+def send_pdf_to_printer(pdf_path, color_mode, sided_mode, copies=1, page_range="all", target_printer=None):
+    if not target_printer:
+        target_printer = _default_printer_name()
+    abs_path = os.path.abspath(pdf_path)
+    print(f"[Spooler] Target printer: '{target_printer}'")
+
+    # Method 1: PDFtoPrinter.exe
     pdf_to_printer = os.path.join(os.path.dirname(os.path.abspath(__file__)), "PDFtoPrinter.exe")
     if os.path.exists(pdf_to_printer):
-        print(f"[Spooler] Using PDFtoPrinter.exe (silent, no Adobe)...")
-        # Run silently and wait for it to finish spooling
-        subprocess.run([pdf_to_printer, abs_path, PRINTER_NAME], check=True, timeout=60)
+        print("[Spooler] Using PDFtoPrinter.exe...")
+        for _ in range(copies):
+            subprocess.run([pdf_to_printer, abs_path, target_printer], check=True, timeout=60)
         return "PDFtoPrinter"
 
-    # --- Method 2: GDI Direct printing (Fully silent, no window popup) ---
-    # Since we just installed pymupdf, pywin32, and Pillow, this will execute successfully!
+    # Method 2: GDI direct
     try:
-        print(f"[Spooler] Using GDI engine: {abs_path} -> '{PRINTER_NAME}'")
-        return _print_pdf_via_gdi(abs_path, color_mode, sided_mode)
+        print(f"[Spooler] Using GDI engine -> '{target_printer}'")
+        return _print_pdf_via_gdi(abs_path, color_mode, sided_mode, copies, page_range, target_printer)
     except Exception as gdi_err:
-        print(f"[Spooler] GDI printing failed: {gdi_err}. Trying other fallback methods...")
+        print(f"[Spooler] GDI failed: {gdi_err}. Trying fallback...")
 
-    # --- Method 3: SumatraPDF (silent CLI) ---
+    # Method 3: SumatraPDF
     for sumatra in [r"C:\Program Files\SumatraPDF\SumatraPDF.exe",
                     r"C:\Program Files (x86)\SumatraPDF\SumatraPDF.exe"]:
         if os.path.exists(sumatra):
-            print(f"[Spooler] Using SumatraPDF...")
-            settings_parts = []
-            settings_parts.append("color" if color_mode == "COLOR" else "mono")
-            settings_parts.append("duplex" if sided_mode == "DUPLEX" else "simplex")
-            settings_str = ",".join(settings_parts)
-            
-            subprocess.run([
-                sumatra, "-print-to", PRINTER_NAME,
-                "-print-settings", settings_str, "-silent", abs_path
-            ], timeout=60)
+            print(f"[Spooler] Using SumatraPDF -> '{target_printer}'")
+            parts = ["color" if color_mode == "COLOR" else "mono",
+                     "duplex" if sided_mode == "DUPLEX" else "simplex",
+                     f"{copies}x"]
+            if page_range and page_range != "all":
+                parts.append(page_range)
+            subprocess.run([sumatra, "-print-to", target_printer,
+                            "-print-settings", ",".join(parts), "-silent", abs_path], timeout=60)
             time.sleep(3)
             return "SumatraPDF"
 
-    # --- Method 4: Adobe Reader (normal launch, auto-terminated after 10 seconds - Last resort) ---
+    # Method 4: Adobe Reader
     for adobe in [r"C:\Program Files (x86)\Adobe\Acrobat Reader DC\Reader\AcroRd32.exe",
                   r"C:\Program Files\Adobe\Acrobat DC\Acrobat\Acrobat.exe"]:
         if os.path.exists(adobe):
-            print(f"[Spooler] Last Fallback: Launching Adobe Reader minimized to print physical document...")
+            print(f"[Spooler] Fallback: Adobe Reader -> '{target_printer}'")
             try:
-                # Use Windows StartupInfo to force the process window to start minimized/inactive.
-                # This keeps it hidden from the user's face without triggering Acrobat's internal /h sandbox block.
-                startupinfo = subprocess.STARTUPINFO()
-                startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-                startupinfo.wShowWindow = 7  # SW_SHOWMINNOACTIVE (Starts minimized, doesn't steal focus)
-
-                p = subprocess.Popen(
-                     [adobe, "/t", abs_path, PRINTER_NAME],
-                     stdout=subprocess.DEVNULL,
-                     stderr=subprocess.DEVNULL,
-                     startupinfo=startupinfo
-                )
-                # Wait 10 seconds for it to finish spooling
+                si = subprocess.STARTUPINFO()
+                si.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+                si.wShowWindow = 7
+                p = subprocess.Popen([adobe, "/t", abs_path, target_printer],
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                     startupinfo=si)
                 time.sleep(10)
-                # Force kill Acrobat so it doesn't stay open on the screen
                 p.terminate()
                 p.wait(timeout=2)
             except Exception as e:
-                print(f"[Spooler] Adobe auto-close warning: {e}")
-            return "Adobe Reader (spooled & closed)"
+                print(f"[Spooler] Adobe warning: {e}")
+            return "Adobe Reader"
 
-    raise RuntimeError("No print methods succeeded.")
+    raise RuntimeError(f"No print method succeeded for '{target_printer}'")
 
 
-def _print_pdf_via_gdi(pdf_path: str, color_mode: str, sided_mode: str) -> str:
-    """
-    Core silent printing engine.
-    Uses PyMuPDF to render PDF pages → Pillow Image → Windows GDI Dib → printer DC.
-    Requires: pip install pymupdf pywin32 Pillow
-    """
-    import fitz                         # PyMuPDF — renders PDF to pixel data
-    from PIL import Image, ImageWin     # Pillow — image handling + Windows DIB
-    import win32print                   # pywin32 — Windows printing API
-    import win32ui                      # pywin32 — Windows DC (Device Context)
-    import win32con                     # pywin32 — Windows constants
-    import win32gui                     # pywin32 — Windows GUI API
+def _print_pdf_via_gdi(pdf_path, color_mode, sided_mode, copies=1, page_range="all", target_printer=None):
+    import fitz
+    from PIL import Image, ImageWin
+    import win32print, win32ui, win32con, win32gui
 
+    if not target_printer:
+        target_printer = _default_printer_name()
+
+    print(f"[GDI] Opening printer: '{target_printer}'")
     doc = fitz.open(pdf_path)
+    total_pages = len(doc)
 
-    # Open printer to fetch default DEVMODE structure
-    hprinter = win32print.OpenPrinter(PRINTER_NAME)
+    pages_to_print = list(range(total_pages))
+    if page_range and page_range.lower() != "all":
+        pages_to_print = []
+        for part in page_range.split(","):
+            part = part.strip()
+            if "-" in part:
+                s, e = part.split("-", 1)
+                pages_to_print.extend(range(int(s) - 1, int(e)))
+            elif part.isdigit():
+                pages_to_print.append(int(part) - 1)
+        pages_to_print = [p for p in pages_to_print if 0 <= p < total_pages]
+
+    hprinter = win32print.OpenPrinter(target_printer)
     try:
-        info = win32print.GetPrinter(hprinter, 2)
+        info    = win32print.GetPrinter(hprinter, 2)
         devmode = info["pDevMode"]
-
-        # Apply duplex settings (both sides)
-        # Duplex values: 1 = simplex, 2 = vertical (long edge), 3 = horizontal (short edge)
-        if sided_mode == "DUPLEX":
-            devmode.Duplex = 2
-            devmode.Fields |= win32con.DM_DUPLEX
-            print("[GDI] Printer settings: Duplex Enabled (Long Edge)")
-        else:
-            devmode.Duplex = 1
-            devmode.Fields |= win32con.DM_DUPLEX
-            print("[GDI] Printer settings: Simplex (Single Sided)")
-
-        # Apply color settings
-        # Color values: 1 = monochrome, 2 = color
-        if color_mode == "COLOR":
-            devmode.Color = 2
-            devmode.Fields |= win32con.DM_COLOR
-            print("[GDI] Printer settings: Color Enabled")
-        else:
-            devmode.Color = 1
-            devmode.Fields |= win32con.DM_COLOR
-            print("[GDI] Printer settings: Monochrome (Black & White)")
-
-        # Crucial step: Merge and validate the public DEVMODE settings (duplex, color)
-        # with the driver's private devmode structure using DocumentProperties.
-        # DM_IN_BUFFER (8) | DM_OUT_BUFFER (2) = 10
-        win32print.DocumentProperties(0, hprinter, PRINTER_NAME, devmode, devmode, 10)
-
-        # Create a printer Device Context (DC) with customized settings using win32gui
-        hdc = win32gui.CreateDC("WINSPOOL", PRINTER_NAME, devmode)
-        dc = win32ui.CreateDCFromHandle(hdc)
+        devmode.Duplex = 2 if sided_mode == "DUPLEX" else 1
+        devmode.Fields |= win32con.DM_DUPLEX
+        devmode.Color  = 2 if color_mode == "COLOR" else 1
+        devmode.Fields |= win32con.DM_COLOR
+        win32print.DocumentProperties(0, hprinter, target_printer, devmode, devmode, 10)
+        hdc = win32gui.CreateDC("WINSPOOL", target_printer, devmode)
+        dc  = win32ui.CreateDCFromHandle(hdc)
     finally:
         win32print.ClosePrinter(hprinter)
 
-    # Get physical printable area of the paper in pixels (at printer DPI)
-    printer_w = dc.GetDeviceCaps(win32con.HORZRES)   # printable width  in printer pixels
-    printer_h = dc.GetDeviceCaps(win32con.VERTRES)   # printable height in printer pixels
-    dpi_x     = dc.GetDeviceCaps(win32con.LOGPIXELSX)  # horizontal DPI
-    dpi_y     = dc.GetDeviceCaps(win32con.LOGPIXELSY)  # vertical DPI
+    pw = dc.GetDeviceCaps(win32con.HORZRES)
+    ph = dc.GetDeviceCaps(win32con.VERTRES)
+    dx = dc.GetDeviceCaps(win32con.LOGPIXELSX)
+    dy = dc.GetDeviceCaps(win32con.LOGPIXELSY)
+    print(f"[GDI] '{target_printer}' DPI:{dx}x{dy} paper:{pw}x{ph}px")
 
-    print(f"[GDI] Printer DPI: {dpi_x}x{dpi_y}, paper: {printer_w}x{printer_h}px, pages: {len(doc)}")
-
-    dc.StartDoc(os.path.basename(pdf_path))   # begin print job (shows in Windows print queue)
-
+    dc.StartDoc(os.path.basename(pdf_path))
     try:
-        for page_index, page in enumerate(doc):
-            print(f"[GDI] Rendering page {page_index + 1}/{len(doc)}...")
-
-            # Render PDF page to RGB image at the printer's native DPI
-            zoom_x = dpi_x / 72.0   # PDF points are 1/72 inch
-            zoom_y = dpi_y / 72.0
-            mat    = fitz.Matrix(zoom_x, zoom_y)
-            pix    = page.get_pixmap(matrix=mat, alpha=False)
-
-            # Convert raw pixel bytes to a Pillow Image
-            img = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
-
-            # Scale to fit the printable page area (preserving aspect ratio)
-            img.thumbnail((printer_w, printer_h), Image.LANCZOS)
-            fit_w, fit_h = img.size
-
-            # Center on the page
-            offset_x = (printer_w - fit_w) // 2
-            offset_y = (printer_h - fit_h) // 2
-
-            dc.StartPage()
-            # Draw image to printer DC via Windows DIB (Device-Independent Bitmap)
-            dib = ImageWin.Dib(img)
-            dib.draw(dc.GetHandleOutput(),
-                     (offset_x, offset_y, offset_x + fit_w, offset_y + fit_h))
-            dc.EndPage()
-            print(f"[GDI] OK - Page {page_index + 1} sent to spooler.")
-
+        for copy_num in range(copies):
+            for pi in pages_to_print:
+                page = doc[pi]
+                pix  = page.get_pixmap(matrix=fitz.Matrix(dx / 72.0, dy / 72.0), alpha=False)
+                img  = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+                img.thumbnail((pw, ph), Image.LANCZOS)
+                fw, fh = img.size
+                ox, oy = (pw - fw) // 2, (ph - fh) // 2
+                dc.StartPage()
+                ImageWin.Dib(img).draw(dc.GetHandleOutput(), (ox, oy, ox + fw, oy + fh))
+                dc.EndPage()
+                print(f"[GDI] Copy {copy_num+1}/{copies} Page {pi+1} -> '{target_printer}' OK")
     except Exception:
-        dc.AbortDoc()   # cancel job on error
+        dc.AbortDoc()
         doc.close()
         raise
 
-    dc.EndDoc()   # commit all pages to the print spooler
-    total_pages = len(doc)
+    dc.EndDoc()
     doc.close()
-    print(f"[GDI] DONE - All {total_pages} page(s) sent to '{PRINTER_NAME}' - job submitted to spooler.")
-    return "PyMuPDF + GDI (direct, silent)"
+    print(f"[GDI] DONE {len(pages_to_print)} pages x {copies} copies -> '{target_printer}'")
+    return f"GDI -> {target_printer}"
 
 
-
-
-def process_print_job(job_id, file_path, color_mode, sided_mode):
-    """Downloads the file if needed, sends to physical printer, reports status."""
+def process_print_job(job_id, file_path, color_mode, sided_mode, copies=1, page_range="all", target_printer=None):
+    if not target_printer:
+        target_printer = _default_printer_name()
     report_url = f"{BACKEND_URL}/api/v1/agent/jobs/{job_id}/report-status"
 
     try:
         if not file_path:
-            raise Exception("No file path or URL provided by backend")
+            raise Exception("No file path provided")
 
         target_file = file_path
-
-        # Download the file if it's a remote URL
         if file_path.startswith("http://") or file_path.startswith("https://"):
-            print(f"[Spooler] Downloading file from: {file_path}")
-            local_pdf_path = f"temp_job_{job_id}.pdf"
-            dl_response = requests.get(file_path, stream=True, timeout=30)
-            if dl_response.status_code == 200:
-                with open(local_pdf_path, 'wb') as f:
-                    f.write(dl_response.content)
-                target_file = os.path.abspath(local_pdf_path)
-                print(f"[Spooler] Downloaded to: {target_file}")
+            print(f"[Spooler] Downloading: {file_path}")
+            local_pdf = f"temp_job_{job_id}.pdf"
+            dl = requests.get(file_path, stream=True, timeout=30)
+            if dl.status_code == 200:
+                with open(local_pdf, "wb") as f:
+                    f.write(dl.content)
+                target_file = os.path.abspath(local_pdf)
+                print(f"[Spooler] Saved to: {target_file}")
             else:
-                raise Exception(f"Failed to download file (HTTP {dl_response.status_code})")
+                raise Exception(f"Download failed HTTP {dl.status_code}")
 
-        # Verify file exists
         if not os.path.exists(target_file):
             raise Exception(f"File not found: {target_file}")
 
-        print(f"[Spooler] Sending to printer: {PRINTER_NAME} (Color: {color_mode}, Sided: {sided_mode})")
-        method = send_pdf_to_printer(target_file, color_mode, sided_mode)
-        print(f"[Spooler] SUCCESS - Print job sent via {method}!")
+        print(f"[Spooler] Printing to '{target_printer}' | Color:{color_mode} Sided:{sided_mode} Copies:{copies} Pages:{page_range}")
+        method = send_pdf_to_printer(target_file, color_mode, sided_mode, copies, page_range, target_printer)
+        print(f"[Spooler] SUCCESS via {method} -> '{target_printer}'")
 
-        # Wait for spooler to pick up
         time.sleep(3.0)
 
-        # Cleanup temporary download
         if target_file != file_path and os.path.exists(target_file):
             os.remove(target_file)
 
-        # Report success to backend
         r = requests.post(f"{report_url}?status=COMPLETED", timeout=5)
-        print(f"[Spooler] Job {job_id} reported COMPLETED (HTTP {r.status_code})")
+        print(f"[Spooler] Job {job_id} COMPLETED (HTTP {r.status_code})")
 
     except Exception as e:
-        # Use repr() to safely log any error message without encoding issues
-        err_msg = repr(str(e))
-        print(f"[Spooler] FAILED printing job {job_id}: {err_msg}")
+        print(f"[Spooler] FAILED job {job_id}: {e}")
         try:
             requests.post(f"{report_url}?status=FAILED", timeout=5)
-            print(f"[Spooler] Job {job_id} reported FAILED to backend.")
-        except Exception as report_err:
-            print(f"[Spooler] Could not report failure to backend: {report_err}")
+        except Exception:
+            pass
 
+
+# ── 5. Startup ────────────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
-    print(f"[*] PrintFlow Agent starting...")
-    print(f"[*] Backend URL : {BACKEND_URL}")
-    print(f"[*] Printer ID  : {PRINTER_ID}")
-    print(f"[*] Printer Name: {PRINTER_NAME}")
-    print(f"[*] Agent Port  : 9100  (MinIO uses 9000, so we use 9100)")
-    threading.Thread(target=send_heartbeat, daemon=True).start()
+    print(f"[*] PrintFlow Agent starting — {len(PRINTERS)} printer(s) configured")
+    print(f"[*] Backend URL: {BACKEND_URL}")
+    for p in PRINTERS:
+        print(f"[*]   Printer: '{p['name']}' | ID: {p['id']}")
+        threading.Thread(target=heartbeat_loop, args=(p,), daemon=True).start()
+
     app.run(host="0.0.0.0", port=9100)

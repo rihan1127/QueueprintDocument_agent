@@ -1,12 +1,30 @@
 import os
+import asyncio
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 from datetime import datetime
 from app.db.session import get_db
 from app.models.core import Printer, PrintJob, Document
+from app.core.socket_manager import (
+    emit_job_printing, emit_job_completed, emit_job_failed, emit_printer_status
+)
 
 router = APIRouter(prefix="/agent", tags=["agent"])
+
+SECONDS_PER_PAGE = 8  # estimated seconds to print one page
+
+
+def _fire(coro):
+    """Run an async coroutine from a sync context (FastAPI sync route)."""
+    try:
+        loop = asyncio.get_event_loop()
+        if loop.is_running():
+            asyncio.ensure_future(coro)
+        else:
+            loop.run_until_complete(coro)
+    except Exception as e:
+        print(f"[socket emit error] {e}")
 
 @router.post("/printers/{printer_id}/heartbeat")
 def printer_heartbeat(printer_id: str, db: Session = Depends(get_db)):
@@ -45,7 +63,7 @@ def printer_report_offline(printer_id: str, db: Session = Depends(get_db)):
 @router.post("/jobs/{job_id}/report-status")
 def report_job_status(
     job_id: str,
-    status: str = Query(..., description="COMPLETED or FAILED"),
+    status: str = Query(..., description="COMPLETED or FAILED or PRINTING"),
     db: Session = Depends(get_db),
 ):
     job = db.query(PrintJob).filter(PrintJob.id == job_id).first()
@@ -62,6 +80,33 @@ def report_job_status(
     db.commit()
 
     print(f"[agent] Job {job_id} status updated to {status}")
+
+    # Emit real-time socket event to the waiting user
+    if status == "PRINTING":
+        printer_name = ""
+        if job.printer_id:
+            p = db.query(Printer).filter(Printer.id == job.printer_id).first()
+            printer_name = p.name if p else ""
+        _fire(emit_job_printing(job_id, job.shop_id, printer_name))
+
+    elif status == "COMPLETED":
+        _fire(emit_job_completed(job_id, job.shop_id))
+        # Update printer occupied status
+        if job.printer_id:
+            queue_len = db.query(PrintJob).filter(
+                PrintJob.printer_id == job.printer_id,
+                PrintJob.status.in_(["QUEUED", "PRINTING"])
+            ).count()
+            _fire(emit_printer_status(job.printer_id, job.shop_id, queue_len > 0, queue_len))
+
+    elif status == "FAILED":
+        _fire(emit_job_failed(job_id, job.shop_id))
+
+    # When a job finishes, auto-dispatch the next queued job for the same printer
+    if status in ("COMPLETED", "FAILED") and job.printer_id:
+        from app.api.payments import dispatch_next_queued
+        dispatch_next_queued(job.printer_id, db)
+
     return {"status": "success", "job_status": status}
 
 
