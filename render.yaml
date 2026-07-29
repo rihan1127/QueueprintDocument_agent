@@ -11,7 +11,7 @@ services:
       - key: SECRET_KEY
         value: abc123xyz789printflow
       - key: FRONTEND_URL
-        value: https://printflow-frontend.onrender.com   # update after frontend deploys
+        value: https://queueprintdocument-agent-1.onrender.com
     healthCheckPath: /
     plan: free
 
