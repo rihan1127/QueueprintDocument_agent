@@ -1,7 +1,6 @@
-import os
 import asyncio
 from fastapi import APIRouter, Depends, HTTPException, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 from sqlalchemy.orm import Session
 from datetime import datetime
 from app.db.session import get_db
@@ -144,15 +143,11 @@ def download_job_file(job_id: str, db: Session = Depends(get_db)):
         raise HTTPException(status_code=404, detail="Job not found")
 
     doc = db.query(Document).filter(Document.id == job.document_id).first()
-    if not doc:
-        raise HTTPException(status_code=404, detail="Document not found")
+    if not doc or not doc.file_data:
+        raise HTTPException(status_code=404, detail="File not found in database")
 
-    file_path = os.path.abspath(doc.storage_key)
-    if not os.path.exists(file_path):
-        raise HTTPException(status_code=404, detail=f"File not found on disk: {file_path}")
-
-    return FileResponse(
-        path=file_path,
-        filename=doc.original_filename,
+    return Response(
+        content=doc.file_data,
         media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{doc.original_filename}"'}
     )

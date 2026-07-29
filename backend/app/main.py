@@ -5,6 +5,8 @@ from app.db.session import engine, Base
 from app.api import auth, shops, agent, jobs, payments
 from app.core.socket_manager import socket_app
 
+SECRET_KEY = os.getenv("SECRET_KEY", "abc123xyz789printflow")
+
 # Create DB tables
 Base.metadata.create_all(bind=engine)
 

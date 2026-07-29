@@ -1,5 +1,5 @@
 import uuid
-from sqlalchemy import Column, String, Boolean, ForeignKey, DateTime, Enum, JSON, Integer, Float
+from sqlalchemy import Column, String, Boolean, ForeignKey, DateTime, Enum, JSON, Integer, Float, LargeBinary
 from sqlalchemy.orm import relationship
 from datetime import datetime
 from app.db.session import Base
@@ -58,6 +58,7 @@ class Document(Base):
     original_filename = Column(String(255), nullable=False)
     page_count = Column(Integer, default=1)
     file_size_bytes = Column(Integer, default=0)
+    file_data = Column(LargeBinary, nullable=True)
     uploaded_at = Column(DateTime, default=datetime.utcnow)
 
 

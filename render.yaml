@@ -9,9 +9,7 @@ services:
       - key: DATABASE_URL
         value: sqlite:///./printflow.db
       - key: SECRET_KEY
-        generateValue: true
-      - key: UPLOAD_DIR
-        value: ./uploads
+        value: abc123xyz789printflow
       - key: FRONTEND_URL
         value: https://printflow-frontend.onrender.com   # update after frontend deploys
     healthCheckPath: /

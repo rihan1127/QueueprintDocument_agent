@@ -1,4 +1,3 @@
-import os
 import uuid
 import re
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Query
@@ -57,25 +56,18 @@ async def get_quote(
                 "status": existing_job.status
             }
 
-    # Save file contents & get page count
+    # Read file in memory — no disk save
     file_bytes = await file.read()
     page_count = count_pdf_pages(file_bytes)
 
-    # Create document record
     doc_id = str(uuid.uuid4())
-    upload_dir = "./uploads"
-    os.makedirs(upload_dir, exist_ok=True)
-    storage_key = os.path.join(upload_dir, f"{doc_id}_{file.filename}")
-    
-    with open(storage_key, "wb") as f:
-        f.write(file_bytes)
-
     document = Document(
         id=doc_id,
-        storage_key=storage_key,
+        storage_key=f"db:{doc_id}",
         original_filename=file.filename,
         page_count=page_count,
-        file_size_bytes=len(file_bytes)
+        file_size_bytes=len(file_bytes),
+        file_data=file_bytes
     )
     db.add(document)
     db.commit()
@@ -121,15 +113,9 @@ def clear_all_jobs(db: Session = Depends(get_db)):
     jobs = db.query(PrintJob).all()
     doc_ids = [j.document_id for j in jobs]
 
-    # Delete files from disk
     for doc_id in doc_ids:
         doc = db.query(Document).filter(Document.id == doc_id).first()
         if doc:
-            try:
-                if os.path.exists(doc.storage_key):
-                    os.remove(doc.storage_key)
-            except Exception:
-                pass
             db.delete(doc)
 
     db.query(PrintJob).delete()
