@@ -100,22 +100,19 @@ foreach ($p in $printers) {
 # ── 2. Register printer with backend ─────────────────────────────────────────
 
 def register_printer_with_backend(windows_name: str) -> str | None:
-    """
-    POST to backend to get/create a DB printer entry.
-    Returns printer_id (UUID) or None on failure.
-    """
     try:
         r = requests.post(
             f"{BACKEND_URL}/api/v1/agent/printers/register",
             json={"shop_id": SHOP_ID, "windows_name": windows_name},
-            timeout=5
+            timeout=15
         )
+        print(f"[Register] HTTP {r.status_code} for '{windows_name}'")
         if r.status_code == 200:
             pid = r.json().get("printer_id")
             print(f"[Register] ✅ '{windows_name}' → ID: {pid}")
             return pid
         else:
-            print(f"[Register] ⚠️  Backend returned {r.status_code} for '{windows_name}'")
+            print(f"[Register] ⚠️ Response: {r.text[:500]}")
             return None
     except Exception as e:
         print(f"[Register] ❌ Failed to register '{windows_name}': {e}")
@@ -487,17 +484,33 @@ _printing_lock = threading.Lock()
 
 def job_poll_loop():
     print("[Poller] 🔄 Job polling started (every 5s)")
+    # Wake up the backend first (Render free tier cold start can take 30-60s)
+    print(f"[Poller] 🔥 Waking up backend: {BACKEND_URL}")
+    for attempt in range(10):
+        try:
+            r = requests.get(f"{BACKEND_URL}/", timeout=30)
+            if r.status_code == 200:
+                print(f"[Poller] ✅ Backend is awake!")
+                break
+            print(f"[Poller] ⏳ Backend returned {r.status_code}, waiting...")
+        except Exception as e:
+            print(f"[Poller] ⏳ Backend not ready ({e}), retrying in 10s...")
+        time.sleep(10)
+
     while True:
         time.sleep(5)
         try:
             r = requests.get(
                 f"{BACKEND_URL}/api/v1/agent/pending-jobs",
                 params={"shop_id": SHOP_ID},
-                timeout=10
+                timeout=15
             )
             if r.status_code != 200:
+                print(f"[Poller] ⚠️ HTTP {r.status_code}: {r.text[:500]}")
                 continue
             jobs = r.json()
+            if jobs:
+                print(f"[Poller] 📥 {len(jobs)} job(s) pending")
             for job in jobs:
                 jid = job["job_id"]
                 with _printing_lock:
