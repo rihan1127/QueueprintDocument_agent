@@ -474,6 +474,9 @@ def process_print_job(job_id, file_path, color_mode, sided_mode, copies=1, page_
             requests.post(f"{report_url}?status=FAILED", timeout=5)
         except Exception:
             pass
+    finally:
+        with _printing_lock:
+            _printing_jobs.discard(job_id)
 
 
 # ── 7. Job polling loop (agent pulls jobs from backend) ──────────────────────
@@ -483,27 +486,18 @@ _printing_lock = threading.Lock()
 
 
 def job_poll_loop():
-    """
-    Every 5 seconds: ask backend for QUEUED jobs assigned to our printers.
-    If found and not already printing, dispatch locally.
-    This replaces the push model (backend→agent) which doesn't work across internet.
-    """
     print("[Poller] 🔄 Job polling started (every 5s)")
     while True:
         time.sleep(5)
-        with _registry_lock:
-            printer_ids = [info["id"] for info in _registry.values()]
-        if not printer_ids:
-            continue
         try:
             r = requests.get(
                 f"{BACKEND_URL}/api/v1/agent/pending-jobs",
-                params={"printer_ids": ",".join(printer_ids)},
+                params={"shop_id": SHOP_ID},
                 timeout=10
             )
             if r.status_code != 200:
                 continue
-            jobs = r.json()  # list of {job_id, file_url, color_mode, sided_mode, copies, page_range, printer_name}
+            jobs = r.json()
             for job in jobs:
                 jid = job["job_id"]
                 with _printing_lock:

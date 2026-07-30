@@ -137,12 +137,11 @@ def report_job_status(
 # ── Pending jobs polling (agent pulls QUEUED jobs every 5s) ─────────────────
 
 @router.get("/pending-jobs")
-def get_pending_jobs(printer_ids: str = Query(...), db: Session = Depends(get_db)):
-    ids = [pid.strip() for pid in printer_ids.split(",") if pid.strip()]
-    if not ids:
-        return []
+def get_pending_jobs(shop_id: str = Query(...), db: Session = Depends(get_db)):
+    from app.api.shops import get_or_create_shop
+    shop = get_or_create_shop(shop_id, db)
     jobs = db.query(PrintJob).filter(
-        PrintJob.printer_id.in_(ids),
+        PrintJob.shop_id == shop.id,
         PrintJob.status == "QUEUED",
         PrintJob.queue_position == 1
     ).all()
@@ -157,7 +156,7 @@ def get_pending_jobs(printer_ids: str = Query(...), db: Session = Depends(get_db
             "sided_mode":   job.sided_mode,
             "copies":       job.copies,
             "page_range":   job.page_range,
-            "printer_name": printer.name if printer else "",
+            "printer_name": printer.name if printer else "RICOH MP 2001",
         })
     return result
 
