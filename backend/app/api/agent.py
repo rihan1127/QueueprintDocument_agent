@@ -134,6 +134,34 @@ def report_job_status(
     return {"status": "success", "job_status": status}
 
 
+# ── Pending jobs polling (agent pulls QUEUED jobs every 5s) ─────────────────
+
+@router.get("/pending-jobs")
+def get_pending_jobs(printer_ids: str = Query(...), db: Session = Depends(get_db)):
+    ids = [pid.strip() for pid in printer_ids.split(",") if pid.strip()]
+    if not ids:
+        return []
+    jobs = db.query(PrintJob).filter(
+        PrintJob.printer_id.in_(ids),
+        PrintJob.status == "QUEUED",
+        PrintJob.queue_position == 1
+    ).all()
+    result = []
+    for job in jobs:
+        printer = db.query(Printer).filter(Printer.id == job.printer_id).first()
+        file_url = f"https://queueprintdocument-agent-1.onrender.com/api/v1/agent/jobs/{job.id}/file"
+        result.append({
+            "job_id":       job.id,
+            "file_url":     file_url,
+            "color_mode":   job.color_mode,
+            "sided_mode":   job.sided_mode,
+            "copies":       job.copies,
+            "page_range":   job.page_range,
+            "printer_name": printer.name if printer else "",
+        })
+    return result
+
+
 # ── File download (agent fetches the PDF to print) ───────────────────────────
 
 @router.get("/jobs/{job_id}/file")

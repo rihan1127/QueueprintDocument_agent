@@ -19,7 +19,7 @@ def print(*args, **kwargs):
 
 
 # ── Configuration ─────────────────────────────────────────────────────────────
-BACKEND_URL = "https://queueprintdocument-agent.onrender.com"  # Render backend
+BACKEND_URL = "https://queueprintdocument-agent-1.onrender.com"  # Render backend
 SHOP_ID     = "test-shop"          # shop_code from DB
 AGENT_PORT  = 9100
 
@@ -476,7 +476,52 @@ def process_print_job(job_id, file_path, color_mode, sided_mode, copies=1, page_
             pass
 
 
-# ── 7. Startup ────────────────────────────────────────────────────────────────
+# ── 7. Job polling loop (agent pulls jobs from backend) ──────────────────────
+
+_printing_jobs: set[str] = set()
+_printing_lock = threading.Lock()
+
+
+def job_poll_loop():
+    """
+    Every 5 seconds: ask backend for QUEUED jobs assigned to our printers.
+    If found and not already printing, dispatch locally.
+    This replaces the push model (backend→agent) which doesn't work across internet.
+    """
+    print("[Poller] 🔄 Job polling started (every 5s)")
+    while True:
+        time.sleep(5)
+        with _registry_lock:
+            printer_ids = [info["id"] for info in _registry.values()]
+        if not printer_ids:
+            continue
+        try:
+            r = requests.get(
+                f"{BACKEND_URL}/api/v1/agent/pending-jobs",
+                params={"printer_ids": ",".join(printer_ids)},
+                timeout=10
+            )
+            if r.status_code != 200:
+                continue
+            jobs = r.json()  # list of {job_id, file_url, color_mode, sided_mode, copies, page_range, printer_name}
+            for job in jobs:
+                jid = job["job_id"]
+                with _printing_lock:
+                    if jid in _printing_jobs:
+                        continue
+                    _printing_jobs.add(jid)
+                print(f"[Poller] 📥 Picked up job {jid} → '{job['printer_name']}'")
+                threading.Thread(
+                    target=process_print_job,
+                    args=(jid, job["file_url"], job["color_mode"], job["sided_mode"],
+                          job["copies"], job["page_range"], job["printer_name"]),
+                    daemon=True
+                ).start()
+        except Exception as e:
+            print(f"[Poller] ❌ Poll failed: {e}")
+
+
+# ── 8. Startup ────────────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
     print(f"[*] PrintFlow Agent — Shop: {SHOP_ID} | Backend: {BACKEND_URL} | Port: {AGENT_PORT}")
@@ -484,4 +529,5 @@ if __name__ == "__main__":
     print(f"[*] Status endpoint: http://localhost:{AGENT_PORT}/status")
 
     threading.Thread(target=printer_scanner, daemon=True).start()
+    threading.Thread(target=job_poll_loop, daemon=True).start()
     app.run(host="0.0.0.0", port=AGENT_PORT)

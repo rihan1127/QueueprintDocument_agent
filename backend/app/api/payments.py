@@ -21,9 +21,9 @@ def _fire(coro):
 
 router = APIRouter(prefix="/payments", tags=["payments"])
 
-AGENT_URL = "http://localhost:9100"
-BACKEND_URL = "http://localhost:8000"
-SECONDS_PER_PAGE = 8  # avg seconds per page for wait estimation
+AGENT_URL = "http://localhost:9100"  # kept for legacy /print push (only works if agent is local)
+BACKEND_URL = "https://queueprintdocument-agent-1.onrender.com"
+SECONDS_PER_PAGE = 8
 
 
 def _get_queue_position(printer_id: str, db: Session) -> int:
