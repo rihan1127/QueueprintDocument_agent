@@ -11,7 +11,10 @@ services:
       - key: SECRET_KEY
         value: abc123xyz789printflow
       - key: FRONTEND_URL
-        value: https://queueprintdocument-agent-1.onrender.com
+        fromService:
+          name: printflow-frontend
+          type: static
+          property: host
     healthCheckPath: /
     plan: free
 

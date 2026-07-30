@@ -1,6 +1,7 @@
 import os
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import RedirectResponse
 from app.db.session import engine, Base
 from app.api import auth, shops, agent, jobs, payments
 from app.core.socket_manager import socket_app
@@ -45,6 +46,14 @@ app.mount("/ws", socket_app)
 @app.get("/")
 def read_root():
     return {"message": "PrintFlow AI Backend is running"}
+
+# QR barcode redirect: /print/{shop_code} → frontend
+@app.get("/print/{shop_code}")
+def redirect_to_frontend(shop_code: str):
+    raw = os.getenv("FRONTEND_URL", "http://localhost:5173")
+    # Render's fromService host property returns bare hostname without scheme
+    frontend_url = raw if raw.startswith("http") else f"https://{raw}"
+    return RedirectResponse(url=f"{frontend_url}/print/{shop_code}", status_code=302)
 
 # Include routers
 app.include_router(auth.router, prefix="/api/v1")
