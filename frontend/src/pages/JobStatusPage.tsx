@@ -55,7 +55,9 @@ function WaitingScreen({ position, waitSeconds }: { position: number; waitSecond
       </div>
       <div>
         <h1 className="text-2xl font-black text-gray-900 mb-1">Please Wait</h1>
-        <p className="text-sm text-gray-500">Your document is queued for printing</p>
+        <p className="text-sm text-gray-500">
+          {position === 1 ? "Your document is ready to print!" : "Your document is queued for printing"}
+        </p>
       </div>
       <div className="bg-gray-50 border border-gray-200 rounded-2xl p-5 space-y-2">
         <p className="text-xs font-semibold text-gray-400 uppercase tracking-widest">Estimated Wait</p>
@@ -64,7 +66,7 @@ function WaitingScreen({ position, waitSeconds }: { position: number; waitSecond
           <span className="text-4xl font-black text-gray-900 tabular-nums font-mono">{display}</span>
         </div>
         <p className="text-xs text-gray-400">
-          {position === 1 ? "You're next!" : `${position - 1} job${position - 1 > 1 ? "s" : ""} ahead of you`}
+          {position === 1 ? "⚡ You're next — printing will begin shortly!" : `${position - 1} job${position - 1 > 1 ? "s" : ""} ahead of you`}
         </p>
       </div>
       <div className="flex items-center justify-center gap-2">
@@ -93,7 +95,12 @@ export default function JobStatusPage() {
       .then(results => {
         setJobs(results);
         const map: Record<string, number> = {};
-        results.forEach(j => { if (j.queue_position && j.queue_position > 0) map[j.job_id] = (j.queue_position - 1) * 40; });
+        results.forEach(j => {
+          if (j.queue_position && j.queue_position > 0) {
+            // Position 1 = ~30s, each extra position adds ~40s
+            map[j.job_id] = j.queue_position === 1 ? 30 : (j.queue_position - 1) * 40 + 30;
+          }
+        });
         setWaitMap(map);
         setLoading(false);
       }).catch(() => setLoading(false));

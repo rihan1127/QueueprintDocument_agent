@@ -13,7 +13,8 @@ sio = socketio.AsyncServer(
 )
 
 # ASGI app to mount alongside FastAPI
-socket_app = socketio.ASGIApp(sio, socketio_path="/ws/socket.io")
+socket_app = socketio.ASGIApp(sio, socketio_path="socket.io")
+
 
 
 @sio.event
