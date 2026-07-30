@@ -19,7 +19,7 @@ def print(*args, **kwargs):
 
 
 # ── Configuration ─────────────────────────────────────────────────────────────
-BACKEND_URL = "https://queueprintdocument-agent-1.onrender.com"  # Render backend
+BACKEND_URL = "https://queueprintdocument-agent.onrender.com"  # Render backend
 SHOP_ID     = "test-shop"          # shop_code from DB
 AGENT_PORT  = 9100
 

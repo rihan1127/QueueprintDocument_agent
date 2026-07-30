@@ -26,8 +26,8 @@ origins = [
     "http://localhost:5174",
     "http://127.0.0.1:5174",
     # Render deployed URLs
-    "https://queueprintdocument-agent-1.onrender.com",
-    "https://queueprintdocument-agent.onrender.com",
+    "https://queueprintdocument-agent-1.onrender.com",  # frontend
+    "https://queueprintdocument-agent.onrender.com",    # backend
     os.getenv("FRONTEND_URL", ""),
 ]
 

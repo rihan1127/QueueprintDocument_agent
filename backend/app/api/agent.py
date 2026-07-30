@@ -148,7 +148,7 @@ def get_pending_jobs(shop_id: str = Query(...), db: Session = Depends(get_db)):
     result = []
     for job in jobs:
         printer = db.query(Printer).filter(Printer.id == job.printer_id).first()
-        file_url = f"https://queueprintdocument-agent-1.onrender.com/api/v1/agent/jobs/{job.id}/file"
+        file_url = f"https://queueprintdocument-agent.onrender.com/api/v1/agent/jobs/{job.id}/file"
         result.append({
             "job_id":       job.id,
             "file_url":     file_url,
