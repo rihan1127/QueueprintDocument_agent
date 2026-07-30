@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import axios from "axios";
 import PDFViewer from "../components/customer/PDFViewer";
-import { getQuote, listPrinters, type PrinterInfo } from "../api/client";
+import { api, getQuote, listPrinters, type PrinterInfo } from "../api/client";
 
 declare global { interface Window { Razorpay: any; } }
 
@@ -250,7 +250,7 @@ export default function CustomerUploadPage() {
     if (!quote) return;
     setPaying(true); setGlobalError(null);
     try {
-      const { data } = await axios.post("http://localhost:8000/api/v1/payments/create-batch-order", {
+      const { data } = await api.post("/payments/create-batch-order", {
         job_ids: [quote.job_id],
         printer_id: options.printerId || undefined,
       });

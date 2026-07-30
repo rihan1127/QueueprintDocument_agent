@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 from typing import Dict, Any
 from app.db.session import get_db
-from app.models.core import PrintJob, Printer, Payment
+from app.models.core import PrintJob, Printer, Payment, Shop
 from app.core.socket_manager import emit_job_queued, emit_printer_status
 
 
