@@ -216,3 +216,18 @@ export async function getQueueJobs(shopId: string): Promise<QueueJob[]> {
   const { data } = await api.get(`/dashboard/shops/${shopId}/queue`);
   return data;
 }
+
+export async function getSuperAdminDashboard() {
+  const { data } = await api.get(`/admin/dashboard`);
+  return data;
+}
+
+export async function listShopAdmins() {
+  const { data } = await api.get(`/admin/users`);
+  return data;
+}
+
+export async function createShopAdmin(payload: { email: string; password: string; shop_name: string }) {
+  const { data } = await api.post(`/admin/users`, payload);
+  return data;
+}
